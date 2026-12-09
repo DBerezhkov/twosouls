@@ -1,0 +1,213 @@
+// Главное меню и лобби (HTML). После старта мира запускается игра.
+import { CLASSES, type ClassId, type Gender } from '../../shared/config.ts';
+import { drawCharacter } from './game/art.ts';
+import { CanvasPainter } from './game/painter.ts';
+import { call, getName, getToken, hello, setName, setToken, socket, type WorldSummary } from './net.ts';
+import { startGame, stopUnloadWarning, type InitData } from './game/game.ts';
+
+const ui = document.getElementById('ui')!;
+let currentWorld: string | null = null;
+let inGame = false;
+let firstConnect = true;
+
+const h = (html: string) => { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstElementChild as HTMLElement; };
+const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+
+function screen(el: HTMLElement) {
+  ui.querySelector('.screen')?.remove();
+  el.classList.add('screen');
+  ui.appendChild(el);
+  return el;
+}
+
+function charCanvas(cls: ClassId, gender: Gender, equipped: boolean, scale = 3) {
+  const c = document.createElement('canvas');
+  c.width = 40 * scale; c.height = 56 * scale;
+  const ctx = c.getContext('2d')!;
+  const p = new CanvasPainter(ctx);
+  const equip = equipped ? (cls === 'knight' ? { sword: 0, shield: 0, armor: 0 } : { staff: 0, robe: 0 }) : {};
+  const t0 = performance.now();
+  const draw = () => {
+    if (!c.isConnected) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.setTransform(scale, 0, 0, scale, 20 * scale, 52 * scale);
+    drawCharacter(p, { cls, gender, equip }, { dir: 0, t: (performance.now() - t0) / 1000, moving: false, pose: 'idle', attack: -1 });
+    requestAnimationFrame(draw);
+  };
+  requestAnimationFrame(draw);
+  return c;
+}
+
+// ---------------- меню ----------------
+
+async function showMenu(msg = '') {
+  currentWorld = null;
+  const res = await hello();
+  const worlds = res.worlds ?? [];
+  const params = new URLSearchParams(location.search);
+  const joinCode = params.get('join') ?? '';
+  const el = screen(h(`
+    <div class="menu">
+      <h1>Две души</h1>
+      <p class="sub">уютная RPG на двоих</p>
+      <div class="heroes"></div>
+      <label>Ваше имя <input id="name" maxlength="16" placeholder="Как вас зовут?" value="${esc(getName())}"></label>
+      <div class="btns">
+        <button id="create" class="big">Создать игру</button>
+        <div class="row"><input id="code" maxlength="6" placeholder="КОД" value="${esc(joinCode)}"><button id="join">Присоединиться</button></div>
+      </div>
+      ${worlds.length ? `<h3>Продолжить</h3><div class="worlds">${worlds.map(worldCard).join('')}</div>` : ''}
+      <button id="settings" class="link">Настройки</button>
+      <p class="err">${esc(msg)}</p>
+    </div>`));
+  const heroes = el.querySelector('.heroes')!;
+  for (const [c, g] of [['knight', 'm'], ['mage', 'f'], ['mage', 'm'], ['knight', 'f']] as [ClassId, Gender][]) heroes.appendChild(charCanvas(c, g, true, 2));
+  const nameInput = el.querySelector<HTMLInputElement>('#name')!;
+  const needName = async () => {
+    const n = nameInput.value.trim();
+    if (!n) { nameInput.focus(); nameInput.classList.add('bad'); return false; }
+    setName(n);
+    await hello();
+    return true;
+  };
+  el.querySelector('#create')!.addEventListener('click', async () => {
+    if (!(await needName())) return;
+    const r = await call('createWorld');
+    if (r.error) return showMenu(r.error);
+    enterWorld(r.id);
+  });
+  el.querySelector('#join')!.addEventListener('click', async () => {
+    if (!(await needName())) return;
+    const code = el.querySelector<HTMLInputElement>('#code')!.value.trim();
+    if (!code) return;
+    const r = await call('joinWorld', { code });
+    if (r.error) return showMenu(r.error);
+    history.replaceState(null, '', location.pathname);
+    enterWorld(r.id);
+  });
+  el.querySelectorAll<HTMLElement>('[data-world]').forEach(b => b.addEventListener('click', async () => {
+    if (!(await needName())) return;
+    enterWorld(b.dataset.world!);
+  }));
+  el.querySelector('#settings')!.addEventListener('click', showSettings);
+}
+
+function worldCard(w: WorldSummary) {
+  const who = w.levels.length
+    ? w.levels.map(l => `${esc(l.name)}: ${CLASSES[l.cls as ClassId]?.name ?? ''}, ур. ${l.level}`).join(' · ')
+    : `${esc(w.me)}${w.partner ? ' и ' + esc(w.partner) : ', ждём напарника'}`;
+  return `<button class="world" data-world="${w.id}"><b>${w.started ? `День ${w.day}` : 'Лобби'}</b> <span>${who}</span><small>код ${w.code}</small></button>`;
+}
+
+function showSettings() {
+  const el = screen(h(`
+    <div class="menu">
+      <h2>Настройки</h2>
+      <p>Ключ профиля. Сохраните его, чтобы войти в свои миры с другого браузера или компьютера.</p>
+      <input id="tok" value="${esc(getToken())}" style="width:100%">
+      <div class="btns"><button id="save">Сохранить ключ</button><button id="back">Назад</button></div>
+    </div>`));
+  el.querySelector('#back')!.addEventListener('click', () => showMenu());
+  el.querySelector('#save')!.addEventListener('click', () => {
+    const t = el.querySelector<HTMLInputElement>('#tok')!.value.trim();
+    if (/^[a-zA-Z0-9-]{16,64}$/.test(t)) { setToken(t); showMenu('Ключ сохранён'); }
+  });
+}
+
+// ---------------- лобби ----------------
+
+interface LobbyState {
+  id: string; code: string; started: boolean; you: number;
+  members: { slot: number; name: string; cls: ClassId | null; gender: Gender | null; ready: boolean; online: boolean }[];
+}
+
+let lobbyEl: HTMLElement | null = null;
+
+async function enterWorld(id: string) {
+  currentWorld = id;
+  const r = await call('enterWorld', { id });
+  if (r.error) return showMenu(r.error);
+  if (r.lobby) {
+    lobbyEl = screen(h(`<div class="menu lobby"><h2>Подготовка</h2><p>Подключение...</p></div>`));
+  }
+}
+
+socket.on('lobby', (st: LobbyState) => {
+  if (!lobbyEl || st.id !== currentWorld) return;
+  renderLobby(st);
+});
+
+socket.on('started', ({ id }: { id: string }) => {
+  lobbyEl = null;
+  enterWorld(id);
+});
+
+function renderLobby(st: LobbyState) {
+  const me = st.members.find(m => m.slot === st.you)!;
+  const other = st.members.find(m => m.slot !== st.you);
+  const link = `${location.origin}${location.pathname}?join=${st.code}`;
+  const el = screen(h(`
+    <div class="menu lobby">
+      <h2>Выбор героев</h2>
+      <div class="invite">Код приглашения: <b>${st.code}</b>
+        <button id="copy">Скопировать ссылку</button></div>
+      <p class="sub">${other ? `${esc(other.name)} ${other.online ? 'здесь' : 'не в сети'}${other.cls ? `, выбрал(а): ${CLASSES[other.cls].name}` : ''}${other.ready ? ' ✔ готов(а)' : ''}`
+        : 'Отправьте код или ссылку напарнику. Начать новую игру можно только вдвоём.'}</p>
+      <div class="picks"></div>
+      <div class="desc"></div>
+      <div class="btns">
+        <button id="ready" class="big" ${me.cls ? '' : 'disabled'}>${me.ready ? 'Не готов' : 'Готов!'}</button>
+        <button id="back" class="link">В меню</button>
+      </div>
+    </div>`));
+  lobbyEl = el;
+  const picks = el.querySelector('.picks')!;
+  for (const cls of ['knight', 'mage'] as ClassId[]) {
+    for (const g of ['m', 'f'] as Gender[]) {
+      const taken = other?.cls === cls;
+      const sel = me.cls === cls && me.gender === g;
+      const card = h(`<button class="pick ${sel ? 'sel' : ''}" ${taken ? 'disabled' : ''}>
+        <b>${CLASSES[cls].name}</b><small>${g === 'm' ? (cls === 'knight' ? 'рыцарь' : 'волшебник') : (cls === 'knight' ? 'воительница' : 'волшебница')}</small>
+        ${taken ? '<i>занято</i>' : ''}</button>`);
+      card.insertBefore(charCanvas(cls, g, true, 2), card.firstChild);
+      card.addEventListener('click', () => socket.emit('lobbyPick', { cls, gender: g }));
+      picks.appendChild(card);
+    }
+  }
+  el.querySelector('.desc')!.textContent = me.cls ? CLASSES[me.cls].description : 'Один играет рыцарем, другой волшебником. Внешность на выбор.';
+  el.querySelector('#ready')!.addEventListener('click', () => socket.emit('lobbyReady', { ready: !me.ready }));
+  el.querySelector('#copy')!.addEventListener('click', async (e) => {
+    try { await navigator.clipboard.writeText(link); (e.target as HTMLElement).textContent = 'Скопировано'; }
+    catch { prompt('Ссылка для напарника:', link); }
+  });
+  el.querySelector('#back')!.addEventListener('click', () => { socket.emit('leaveLobby'); lobbyEl = null; showMenu(); });
+}
+
+// ---------------- игра ----------------
+
+socket.on('init', (d: InitData) => {
+  ui.querySelector('.screen')?.remove();
+  lobbyEl = null;
+  inGame = true;
+  startGame(d, () => { inGame = false; currentWorld = null; showMenu(); });
+});
+
+socket.on('kicked', (msg: string) => {
+  inGame = false; currentWorld = null;
+  socket.disconnect();
+  stopUnloadWarning();
+  document.body.innerHTML = `<div class="kicked"><p>${esc(msg)}</p><button onclick="location.reload()">Вернуться сюда</button></div>`;
+});
+
+socket.on('connect', async () => {
+  if (firstConnect) { firstConnect = false; showMenu(); return; }
+  // переподключение после обрыва: возвращаемся туда же
+  await hello();
+  if (currentWorld) enterWorld(currentWorld);
+});
+
+socket.on('disconnect', () => {
+  if (inGame) document.body.classList.add('offline');
+});
+socket.on('connect', () => document.body.classList.remove('offline'));

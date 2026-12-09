@@ -1,0 +1,824 @@
+// Игровая сцена: карта, персонажи, монстры, управление, эффекты.
+import Phaser from 'phaser';
+import { ABILITIES, CLASSES, TILE, type MonsterKind } from '../../../shared/config.ts';
+import { LOCATIONS, type LocId } from '../../../shared/content.ts';
+import {
+  approachPoint, findPath, getMap, isExitPx, moveWithCollision, type MapObj, type ParsedMap,
+} from '../../../shared/maps.ts';
+import type { Fx, MonsterPub, PlayerPub } from '../../../shared/types.ts';
+import { drawCharacter, drawFisherman, drawGroundTile, drawMonster, drawObject, drawSleeper, OBJ_SIZE, type ObjArt } from './art.ts';
+import { GfxPainter } from './painter.ts';
+import { S } from './state.ts';
+import { sfx } from './sound.ts';
+
+type Action =
+  | { type: 'interact'; id: string }
+  | { type: 'revive'; slot: number }
+  | null;
+
+interface View {
+  id: string;
+  g: Phaser.GameObjects.Graphics;
+  p: GfxPainter;
+  extra: Phaser.GameObjects.Graphics; // полоска здоровья, поплавок
+  label?: Phaser.GameObjects.Text;
+  x: number; y: number; tx: number; ty: number;
+  dir: number; moving: boolean;
+  attackAt: number;
+  flashAt: number;
+  deadAt: number;
+  seen: number;
+}
+
+export interface HudApi {
+  setContext(label: string | null, fn?: () => void): void;
+  openWorldMap(onChoose: (loc: LocId) => void, onCancel: () => void): void;
+  hint(id: string): void;
+  toast(text: string): void;
+  isTyping(): boolean;
+}
+
+const RADIUS = 8;
+const OBJ_ART: Partial<Record<MapObj['kind'], (o: MapObj) => ObjArt>> = {
+  trash: o => (`trash${o.variant}` as ObjArt),
+  material: o => (`material${o.variant}` as ObjArt),
+  campfire: () => 'campfire',
+  sign: () => 'sign',
+  gate: () => 'gateBroken',
+  bed: o => (o.slot ? 'bed1' : 'bed0'),
+  chestKnight: () => 'chestKnight',
+  chestMage: () => 'chestMage',
+  sharedChest: () => 'sharedChest',
+  table: () => 'table',
+  plant: () => 'plant',
+};
+
+export class GameScene extends Phaser.Scene {
+  hud!: HudApi;
+  map!: ParsedMap;
+  loc: LocId = 'village';
+  private layer: Phaser.GameObjects.GameObject[] = [];
+  private objSprites = new Map<string, Phaser.GameObjects.Image>();
+  private building?: Phaser.GameObjects.Image;
+  private flame?: Phaser.GameObjects.Graphics;
+  private fisherman?: { g: Phaser.GameObjects.Graphics; x: number; y: number };
+  private views = new Map<string, View>();
+  private camTarget!: Phaser.GameObjects.Zone;
+  private keys!: Record<string, Phaser.Input.Keyboard.Key>;
+  private marker!: Phaser.GameObjects.Graphics;
+  private targetRing!: Phaser.GameObjects.Graphics;
+
+  // моё движение
+  me = { x: 0, y: 0, dir: 0, moving: false };
+  private path: { x: number; y: number }[] = [];
+  private pending: Action = null;
+  target: string | null = null; // монстр
+  private chaseAt = 0;
+  private lastSend = 0;
+  private sentMoving = false;
+  private exitLatch = true;
+  private ready = false;
+  private pendingEnter: { loc: LocId; x: number; y: number } | null = null;
+
+  constructor() { super('game'); }
+
+  create() {
+    this.makeTextures();
+    this.camTarget = this.add.zone(0, 0, 1, 1);
+    this.cameras.main.startFollow(this.camTarget, true, 0.15, 0.15);
+    this.cameras.main.setBackgroundColor('#1b2a1b');
+    this.marker = this.add.graphics().setDepth(5);
+    this.targetRing = this.add.graphics().setDepth(4);
+    this.keys = this.input.keyboard!.addKeys('W,A,S,D,UP,DOWN,LEFT,RIGHT', false) as Record<string, Phaser.Input.Keyboard.Key>;
+    this.input.mouse?.disableContextMenu();
+    this.input.on('pointerdown', (ptr: Phaser.Input.Pointer) => this.onClick(ptr));
+    this.scale.on('resize', () => this.fitZoom());
+    this.ready = true;
+    if (this.pendingEnter) { const e = this.pendingEnter; this.pendingEnter = null; this.enter(e.loc, e.x, e.y); }
+  }
+
+  // ---------------- текстуры ----------------
+
+  private makeTextures() {
+    const g = this.add.graphics();
+    const p = new GfxPainter(g);
+    for (const art of Object.keys(OBJ_SIZE) as ObjArt[]) {
+      g.clear();
+      drawObject(p, art);
+      const [w, h] = OBJ_SIZE[art];
+      g.generateTexture(art, w, h);
+    }
+    g.destroy();
+  }
+
+  private groundTexture(id: LocId) {
+    const key = `ground_${id}`;
+    if (this.textures.exists(key)) return key;
+    const m = getMap(id);
+    const g = this.add.graphics();
+    const p = new GfxPainter(g);
+    const raw = LOCATIONS[id].map;
+    for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
+      const ch = m.ground[y][x];
+      const nb = (dx: number, dy: number) => m.ground[y + dy]?.[x + dx] ?? (raw[y + dy]?.[x + dx] ?? 'T');
+      drawGroundTile(p, ch, x * TILE, y * TILE, x, y, nb);
+    }
+    g.generateTexture(key, m.w * TILE, m.h * TILE);
+    g.destroy();
+    return key;
+  }
+
+  // ---------------- локация ----------------
+
+  enter(loc: LocId, x: number, y: number) {
+    if (!this.ready) { this.pendingEnter = { loc, x, y }; return; }
+    for (const o of this.layer) { this.tweens.killTweensOf(o); o.destroy(); }
+    this.layer = [];
+    this.objSprites.clear();
+    for (const v of this.views.values()) this.destroyView(v);
+    this.views.clear();
+    this.building = undefined; this.flame = undefined; this.fisherman = undefined;
+    this.loc = loc;
+    S.loc = loc;
+    this.map = getMap(loc);
+    this.me.x = x; this.me.y = y; this.me.moving = false;
+    this.path = []; this.pending = null; this.target = null;
+    this.exitLatch = true;
+    const m = this.map;
+    const add = <T extends Phaser.GameObjects.GameObject>(o: T) => { this.layer.push(o); return o; };
+
+    add(this.add.image(0, 0, this.groundTexture(loc)).setOrigin(0, 0).setDepth(-10000));
+
+    // декорации по тайлам
+    const raw = LOCATIONS[loc].map;
+    for (let ty = 0; ty < m.h; ty++) for (let tx = 0; tx < m.w; tx++) {
+      const ch = raw[ty][tx];
+      const bx = tx * TILE + TILE / 2, by = ty * TILE + TILE;
+      if (ch === 'T') {
+        const art: ObjArt = (tx * 7 + ty * 3) % 4 === 0 ? 'tree2' : 'tree';
+        add(this.add.image(bx + ((tx * 13 + ty * 7) % 9) - 4, by + 4, art).setOrigin(0.5, 1).setDepth(by));
+      } else if (ch === 'R') add(this.add.image(bx, by, 'rock').setOrigin(0.5, 1).setDepth(by));
+      else if (ch === 'B') add(this.add.image(bx, by, 'bush').setOrigin(0.5, 1).setDepth(by));
+      else if (ch === 'F') {
+        const horiz = raw[ty][tx - 1] === 'F' || raw[ty][tx + 1] === 'F' || raw[ty][tx - 1] === 'g' || raw[ty][tx + 1] === 'g';
+        const img = add(this.add.image(bx, by - (horiz ? 4 : 0), horiz ? 'fenceH' : 'fenceV').setOrigin(0.5, 1).setDepth(by));
+        img.setData('fence', horiz ? 'H' : 'V');
+        img.setData('broken', (tx * 5 + ty * 11) % 4 === 0);
+      } else if (ch === 'E') {
+        this.fog(bx, by - TILE / 2);
+      }
+    }
+
+    // здание
+    if (m.building) {
+      const b = m.building;
+      const cx = (b.x + b.w / 2) * TILE, base = (b.y + b.h) * TILE;
+      const art: ObjArt = loc === 'village' ? 'houseBroken' : 'hut';
+      this.building = add(this.add.image(cx, base + 2, art).setOrigin(0.5, 1).setDepth(base));
+    }
+
+    // объекты
+    for (const o of m.objects) {
+      if (o.kind === 'fisherman') {
+        const g = add(this.add.graphics());
+        this.fisherman = { g, x: o.x, y: o.y + 10 };
+        continue;
+      }
+      if (o.kind === 'fishSpot') {
+        const g = add(this.add.graphics().setDepth(-9000));
+        const d = this.waterOffset(o);
+        g.setData('spot', o.id);
+        g.lineStyle(1.5, 0xffffff, 0.5).strokeEllipse(o.x + d.x, o.y + d.y, 18, 8);
+        this.objSprites.set(o.id, g as unknown as Phaser.GameObjects.Image);
+        continue;
+      }
+      const artFn = OBJ_ART[o.kind];
+      if (!artFn) continue;
+      const by = o.kind === 'bed' ? o.y + TILE * 1.5 : o.y + TILE / 2;
+      const img = add(this.add.image(o.x, by, artFn(o)).setOrigin(0.5, 1).setDepth(o.kind === 'bed' ? o.y : by));
+      this.objSprites.set(o.id, img);
+      if (o.kind === 'campfire') {
+        this.flame = add(this.add.graphics().setDepth(by + 1));
+        this.flame.setData('x', o.x); this.flame.setData('y', o.y + 6);
+      }
+    }
+
+    // вода блестит
+    if (!LOCATIONS[loc].indoor) {
+      for (let i = 0; i < 40; i++) {
+        const tx = Math.floor(Math.random() * m.w), ty = Math.floor(Math.random() * m.h);
+        if (m.ground[ty][tx] !== '~') continue;
+        const s = add(this.add.rectangle(tx * TILE + Math.random() * 24, ty * TILE + Math.random() * 28, 6, 2, 0xcfe8ff).setAlpha(0).setDepth(-9500));
+        this.tweens.add({ targets: s, alpha: 0.8, duration: 900 + Math.random() * 900, yoyo: true, repeat: -1, delay: Math.random() * 3000 });
+      }
+    }
+
+    const cam = this.cameras.main;
+    cam.setBounds(0, 0, m.w * TILE, m.h * TILE);
+    this.fitZoom();
+    this.camTarget.setPosition(x, y);
+    cam.centerOn(x, y);
+    this.refreshObjects();
+    if (loc === 'forest' || loc === 'lake') this.hud.hint('attack');
+  }
+
+  private fog(x: number, y: number) {
+    for (let i = 0; i < 3; i++) {
+      const e = this.add.ellipse(x + (i - 1) * 10, y + (i % 2) * 8, 56, 30, 0xffffff, 0.22).setDepth(y + 60);
+      this.layer.push(e);
+      this.tweens.add({ targets: e, alpha: 0.45, scaleX: 1.25, x: e.x + 8, duration: 1600 + i * 400, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    }
+  }
+
+  private waterOffset(o: MapObj) {
+    const m = this.map;
+    for (const [dx, dy] of [[0, 1], [-1, 0], [1, 0], [0, -1]]) if (m.ground[o.ty + dy]?.[o.tx + dx] === '~') return { x: dx * 40, y: dy * 40 };
+    return { x: 40, y: 0 };
+  }
+
+  fitZoom() {
+    if (!this.map) return;
+    const cam = this.cameras.main;
+    const W = this.scale.width, H = this.scale.height;
+    const mw = this.map.w * TILE, mh = this.map.h * TILE;
+    let z: number;
+    if (LOCATIONS[this.loc].indoor) z = Math.min(W / (mw + 40), H / (mh + 120));
+    else z = Math.sqrt((W * H) / (mw * mh * 0.5));
+    z = Math.max(Math.max(W / mw, H / mh), Math.min(2.6, z));
+    cam.setZoom(z);
+  }
+
+  /** Состояние объектов (мусор убран, дом починен и т.п.). */
+  refreshObjects() {
+    const os = S.world?.objState ?? {};
+    for (const [id, img] of this.objSprites) {
+      const o = this.map.objects.find(o => o.id === id);
+      if (!o) continue;
+      if (o.kind === 'trash' || o.kind === 'material') img.setVisible(os[id] !== 'removed');
+      if (o.kind === 'gate') img.setTexture(os.gate === 'repaired' ? 'gateFixed' : 'gateBroken');
+      if (o.kind === 'chestKnight' || o.kind === 'chestMage') img.setTexture(os[id] === 'opened' ? 'chestOpen' : o.kind);
+      if (o.kind === 'fishSpot') img.setVisible(!!S.world?.flags.fishing);
+    }
+    if (this.building && this.loc === 'village') this.building.setTexture(os.house === 'repaired' ? 'houseFixed' : 'houseBroken');
+    const fixed = os.gate === 'repaired';
+    for (const o of this.layer) {
+      const f = (o as Phaser.GameObjects.Image).getData?.('fence');
+      if (!f) continue;
+      const img = o as Phaser.GameObjects.Image;
+      img.setTexture(!fixed && img.getData('broken') ? (f === 'H' ? 'fenceHBroken' : 'fenceVBroken') : (f === 'H' ? 'fenceH' : 'fenceV'));
+    }
+  }
+
+  // ---------------- ввод ----------------
+
+  private onClick(ptr: Phaser.Input.Pointer) {
+    if (!this.map) return;
+    const mine = S.mine();
+    if (!mine || mine.pose === 'downed' || mine.pose === 'sleep') return;
+    const wx = ptr.worldX, wy = ptr.worldY;
+    // монстр
+    let best: MonsterPub | null = null, bd = 26;
+    for (const m of S.snap?.monsters ?? []) {
+      if (m.dead) continue;
+      const v = this.views.get(m.id);
+      const d = Math.hypot((v?.x ?? m.x) - wx, (v?.y ?? m.y) - 10 - wy);
+      if (d < bd) { bd = d; best = m; }
+    }
+    if (best) { this.attack(best.id); return; }
+    // игроки
+    for (const pl of S.players()) {
+      if (pl.loc !== this.loc || pl.status === 'offline') continue;
+      const v = this.views.get(`p${pl.slot}`);
+      const x = pl.slot === S.slot ? this.me.x : (v?.x ?? pl.x), y = pl.slot === S.slot ? this.me.y : (v?.y ?? pl.y);
+      if (Math.hypot(x - wx, y - 18 - wy) > 20) continue;
+      if (pl.slot !== S.slot && pl.pose === 'downed') { this.goDo({ type: 'revive', slot: pl.slot }, x, y); return; }
+      if (mine.cls === 'mage' && mine.equip.staff !== undefined) { this.heal(pl.slot); return; }
+    }
+    // объекты
+    const o = this.objectAt(wx, wy);
+    if (o) {
+      const pt = approachPoint(this.map, o, this.me.x, this.me.y);
+      this.goDo({ type: 'interact', id: o.id }, pt.x, pt.y);
+      return;
+    }
+    // земля
+    this.target = null;
+    this.pending = null;
+    socketEmit('attack', { target: null });
+    this.walkTo(wx, wy);
+    this.marker.clear().lineStyle(2, 0xffffff, 0.8).strokeEllipse(wx, wy, 16, 8);
+    this.marker.setAlpha(1);
+    this.tweens.add({ targets: this.marker, alpha: 0, duration: 600 });
+  }
+
+  private objectAt(wx: number, wy: number): MapObj | null {
+    const os = S.world?.objState ?? {};
+    // здание целиком = дверь
+    const b = this.map.building;
+    if (b && this.loc === 'village' && wx > b.x * TILE && wx < (b.x + b.w) * TILE && wy > b.y * TILE - 90 && wy < (b.y + b.h) * TILE) {
+      return this.map.objects.find(o => o.id === 'house') ?? null;
+    }
+    let best: MapObj | null = null, bd = 1e9;
+    for (const o of this.map.objects) {
+      if ((o.kind === 'trash' || o.kind === 'material') && os[o.id] === 'removed') continue;
+      if (o.kind === 'table' || o.kind === 'plant') continue;
+      if (o.kind === 'fishSpot' && !S.world?.flags.fishing) continue;
+      let cx = o.x, cy = o.y, rx = 20, ry = 22;
+      if (o.kind === 'fisherman') { cy = o.y - 8; ry = 26; }
+      if (o.kind === 'bed') { cy = o.y + 10; ry = 30; }
+      if (o.kind === 'fishSpot') { const d = this.waterOffset(o); cx = o.x + d.x / 2; cy = o.y + d.y / 2; rx = 30; ry = 30; }
+      const dx = Math.abs(wx - cx), dy = Math.abs(wy - cy);
+      if (dx < rx && dy < ry && dx + dy < bd) { bd = dx + dy; best = o; }
+    }
+    return best;
+  }
+
+  useObject(id: string) {
+    const o = this.map.objects.find(o => o.id === id);
+    if (!o) return;
+    const pt = approachPoint(this.map, o, this.me.x, this.me.y);
+    this.goDo({ type: 'interact', id }, pt.x, pt.y);
+  }
+
+  private goDo(a: Action, x: number, y: number) {
+    this.pending = a;
+    this.target = null;
+    if (Math.hypot(this.me.x - x, this.me.y - y) < 6) { this.path = []; this.runPending(); return; }
+    this.walkTo(x, y);
+  }
+
+  private runPending() {
+    const a = this.pending;
+    this.pending = null;
+    if (!a) return;
+    if (a.type === 'interact') socketEmit('interact', { id: a.id });
+    if (a.type === 'revive') socketEmit('revive', { slot: a.slot });
+  }
+
+  walkTo(x: number, y: number) {
+    const path = findPath(this.map, this.me.x, this.me.y, x, y);
+    this.path = path ?? [];
+    if (!path) this.pending = null;
+  }
+
+  attack(id: string) {
+    const mine = S.mine();
+    if (!mine) return;
+    const weapon = mine.cls === 'knight' ? mine.equip.sword : mine.equip.staff;
+    if (weapon === undefined) { this.hud.toast(mine.cls === 'knight' ? 'Сначала найдите меч' : 'Сначала найдите посох'); return; }
+    this.target = id;
+    this.pending = null;
+    this.chaseAt = 0;
+    socketEmit('attack', { target: id });
+  }
+
+  attackNearest() {
+    const list = (S.snap?.monsters ?? []).filter(m => !m.dead);
+    if (this.target && list.some(m => m.id === this.target)) { this.attack(this.target); return; }
+    let best: MonsterPub | null = null, bd = 320;
+    for (const m of list) {
+      const d = Math.hypot(m.x - this.me.x, m.y - this.me.y);
+      if (d < bd) { bd = d; best = m; }
+    }
+    if (best) this.attack(best.id); else this.hud.toast('Рядом нет врагов');
+  }
+
+  heal(slot?: number) {
+    socketEmit('skill', { skill: 'heal', target: slot });
+  }
+
+  bash() {
+    socketEmit('skill', { skill: 'shieldBash', target: this.target ?? undefined });
+  }
+
+  // ---------------- кадр ----------------
+
+  update(time: number, deltaMs: number) {
+    if (!this.map) return;
+    const dt = Math.min(0.05, deltaMs / 1000);
+    const t = time / 1000;
+    this.updateMe(dt);
+    this.updateViews(t);
+    this.updateFlame(t);
+    if (this.fisherman) {
+      const f = this.fisherman;
+      f.g.clear(); drawFisherman(new GfxPainter(f.g), t); f.g.setPosition(f.x, f.y).setDepth(f.y);
+    }
+    this.updateContext();
+  }
+
+  private updateMe(dt: number) {
+    const mine = S.mine();
+    if (!mine) return;
+    const busy = mine.pose === 'downed' || mine.pose === 'sleep';
+    const speed = CLASSES[mine.cls].speed;
+    let dx = 0, dy = 0;
+    if (!busy && !this.hud.isTyping()) {
+      const k = this.keys;
+      if (k.A.isDown || k.LEFT.isDown) dx -= 1;
+      if (k.D.isDown || k.RIGHT.isDown) dx += 1;
+      if (k.W.isDown || k.UP.isDown) dy -= 1;
+      if (k.S.isDown || k.DOWN.isDown) dy += 1;
+    }
+    if (dx || dy) { this.path = []; this.pending = null; if (this.target) { this.target = null; socketEmit('attack', { target: null }); } }
+
+    // преследование цели
+    if (this.target && !busy && !dx && !dy) {
+      const mon = S.snap?.monsters.find(m => m.id === this.target);
+      if (!mon || mon.dead) { this.target = null; }
+      else {
+        const range = mine.cls === 'knight' ? ABILITIES.sword.range * 0.8 : ABILITIES.fireball.range * 0.85;
+        const d = Math.hypot(mon.x - this.me.x, mon.y - this.me.y);
+        if (d > range) {
+          const now = performance.now();
+          if (now - this.chaseAt > 350 || !this.path.length) {
+            this.chaseAt = now;
+            this.path = findPath(this.map, this.me.x, this.me.y, mon.x, mon.y) ?? [];
+          }
+        } else {
+          this.path = [];
+          this.me.dir = dirOf(mon.x - this.me.x, mon.y - this.me.y, this.me.dir);
+        }
+      }
+    }
+
+    let moving = false;
+    if (!busy) {
+      if (dx || dy) {
+        const l = Math.hypot(dx, dy);
+        const np = moveWithCollision(this.map, this.me.x, this.me.y, (dx / l) * speed * dt, (dy / l) * speed * dt, RADIUS);
+        moving = np.x !== this.me.x || np.y !== this.me.y;
+        this.me.dir = dirOf(dx, dy, this.me.dir);
+        this.me.x = np.x; this.me.y = np.y;
+      } else if (this.path.length) {
+        const pt = this.path[0];
+        const ddx = pt.x - this.me.x, ddy = pt.y - this.me.y, d = Math.hypot(ddx, ddy);
+        const step = speed * dt;
+        if (d <= step) {
+          this.me.x = pt.x; this.me.y = pt.y; this.path.shift();
+          if (!this.path.length) this.runPending();
+        } else {
+          const np = moveWithCollision(this.map, this.me.x, this.me.y, (ddx / d) * step, (ddy / d) * step, RADIUS);
+          if (np.x === this.me.x && np.y === this.me.y) { this.path = []; this.pending = null; }
+          this.me.x = np.x; this.me.y = np.y;
+        }
+        moving = true;
+        this.me.dir = dirOf(ddx, ddy, this.me.dir);
+      }
+    } else {
+      // в позе сна/без сознания позицию задаёт сервер
+      this.me.x = mine.x; this.me.y = mine.y;
+    }
+    this.me.moving = moving;
+    this.camTarget.setPosition(this.me.x, this.me.y - 16);
+
+    // отправка позиции
+    const now = performance.now();
+    if (!busy && ((moving && now - this.lastSend > 90) || (this.sentMoving && !moving))) {
+      this.lastSend = now;
+      this.sentMoving = moving;
+      socketEmit('pos', { x: Math.round(this.me.x * 10) / 10, y: Math.round(this.me.y * 10) / 10, dir: this.me.dir, moving });
+    }
+
+    // туман-переход
+    const onExit = isExitPx(this.map, this.me.x, this.me.y);
+    if (onExit && !this.exitLatch && !busy) {
+      this.exitLatch = true;
+      this.path = []; this.pending = null;
+      socketEmit('pos', { x: this.me.x, y: this.me.y, dir: this.me.dir, moving: false });
+      if (this.loc === 'house') socketEmit('travel', { loc: 'village' });
+      else {
+        this.hud.openWorldMap(
+          loc => socketEmit('travel', { loc }),
+          () => { this.walkTo(this.map.arrival.x, this.map.arrival.y); },
+        );
+      }
+    }
+    if (!onExit) this.exitLatch = false;
+  }
+
+  /** Сервер поправил позицию. */
+  correct(x: number, y: number) {
+    this.me.x = x; this.me.y = y; this.path = []; this.pending = null;
+  }
+
+  private updateFlame(t: number) {
+    if (!this.flame) return;
+    const lit = S.world?.objState.campfire === 'lit';
+    const g = this.flame;
+    g.clear();
+    if (!lit) return;
+    const x = g.getData('x'), y = g.getData('y');
+    g.fillStyle(0xffa030, 0.12).fillCircle(x, y - 8, 40 + Math.sin(t * 7) * 3);
+    for (let i = 0; i < 5; i++) {
+      const fx = x + Math.sin(t * 9 + i * 1.7) * 4 + (i - 2) * 3;
+      const h = 12 + Math.sin(t * 11 + i) * 4 + (i === 2 ? 6 : 0);
+      g.fillStyle(i % 2 ? 0xff7a1a : 0xffc23a, 0.9).fillTriangle(fx - 4, y - 4, fx + 4, y - 4, fx, y - 4 - h);
+    }
+    g.fillStyle(0xfff2a0, 0.9).fillCircle(x, y - 7, 3);
+  }
+
+  // ---------------- сущности ----------------
+
+  private viewFor(id: string, x: number, y: number, label?: string): View {
+    let v = this.views.get(id);
+    if (!v) {
+      const g = this.add.graphics();
+      const extra = this.add.graphics();
+      v = { id, g, p: new GfxPainter(g), extra, x, y, tx: x, ty: y, dir: 0, moving: false, attackAt: -1e9, flashAt: -1e9, deadAt: 0, seen: 0 };
+      if (label) {
+        v.label = this.add.text(x, y, label, { fontFamily: 'Trebuchet MS, sans-serif', fontSize: '11px', color: '#ffffff', stroke: '#000000', strokeThickness: 3 })
+          .setOrigin(0.5, 1).setResolution(2);
+      }
+      this.views.set(id, v);
+    }
+    return v;
+  }
+
+  private destroyView(v: View) { v.g.destroy(); v.extra.destroy(); v.label?.destroy(); }
+
+  private updateViews(t: number) {
+    const snap = S.snap;
+    if (!snap) return;
+    const stamp = performance.now();
+    const now = stamp;
+    // игроки
+    for (const pl of snap.players) {
+      if (pl.loc !== this.loc) continue;
+      const id = `p${pl.slot}`;
+      const isMe = pl.slot === S.slot;
+      const v = this.viewFor(id, pl.x, pl.y, pl.name);
+      v.seen = stamp;
+      if (isMe) { v.x = this.me.x; v.y = this.me.y; v.dir = this.me.dir; v.moving = this.me.moving; }
+      else {
+        v.tx = pl.x; v.ty = pl.y;
+        v.x += (v.tx - v.x) * 0.25; v.y += (v.ty - v.y) * 0.25;
+        if (Math.hypot(v.tx - v.x, v.ty - v.y) > 200) { v.x = v.tx; v.y = v.ty; }
+        v.dir = pl.dir; v.moving = pl.moving;
+      }
+      this.drawPlayer(v, pl, t, now);
+    }
+    // монстры
+    for (const m of snap.monsters) {
+      const v = this.viewFor(m.id, m.x, m.y);
+      v.seen = stamp;
+      v.tx = m.x; v.ty = m.y;
+      v.x += (v.tx - v.x) * 0.3; v.y += (v.ty - v.y) * 0.3;
+      if (m.dir === 1 || m.dir === 2) v.dir = m.dir;
+      if (m.dead && !v.deadAt) v.deadAt = now;
+      if (!m.dead) v.deadAt = 0;
+      this.drawMon(v, m, t, now);
+    }
+    for (const [id, v] of this.views) if (v.seen !== stamp) { this.destroyView(v); this.views.delete(id); }
+
+    // кольцо цели
+    this.targetRing.clear();
+    const tv = this.target ? this.views.get(this.target) : null;
+    if (tv) this.targetRing.lineStyle(2, 0xff5040, 0.9).strokeEllipse(tv.x, tv.y, 34, 13);
+  }
+
+  private drawPlayer(v: View, pl: PlayerPub, t: number, now: number) {
+    const g = v.g;
+    g.clear(); v.extra.clear();
+    g.setRotation(0).setAlpha(1).setScale(1, 1);
+    const look = { cls: pl.cls, gender: pl.gender, equip: pl.equip };
+    const atk = (now - v.attackAt) / 280;
+    if (pl.pose === 'sleep') {
+      const inBed = this.loc === 'house';
+      drawSleeper(v.p, look, t, inBed);
+      g.setPosition(v.x, v.y + (inBed ? 40 : 10)).setDepth(v.y + 40);
+      v.label?.setPosition(v.x, v.y - 30).setDepth(1e6).setText(`${pl.name} 💤`).setAlpha(0.8);
+      return;
+    }
+    drawCharacter(v.p, look, { dir: v.dir, t, moving: v.moving, pose: pl.pose === 'downed' ? 'idle' : pl.pose, attack: atk >= 0 && atk <= 1 ? atk : -1 });
+    g.setScale(v.dir === 1 ? -1 : 1, 1);
+    g.setPosition(v.x, v.y).setDepth(v.y);
+    if (pl.pose === 'downed') { g.setRotation(-Math.PI / 2).setAlpha(0.75); g.setPosition(v.x - 14, v.y - 4); }
+    if (now - v.flashAt < 160) g.setAlpha(0.45);
+    if (pl.status === 'reconnecting') g.setAlpha(0.5);
+    const label = pl.status === 'reconnecting' ? `${pl.name} (нет связи)` : pl.pose === 'downed' ? `${pl.name} - без сознания` : pl.name;
+    v.label?.setPosition(v.x, v.y - 46).setDepth(1e6).setText(label).setAlpha(1).setColor(pl.slot === S.slot ? '#fff6c0' : '#ffffff');
+    // поплавок
+    if (pl.pose === 'fish' && pl.fishSpot && (pl.fishPhase === 'wait' || pl.fishPhase === 'bite')) {
+      const o = this.map.objects.find(o => o.id === pl.fishSpot);
+      if (o) {
+        const d = this.waterOffset(o);
+        const bx = o.x + d.x, by = o.y + d.y;
+        const bite = pl.fishPhase === 'bite';
+        const off = bite ? Math.sin(t * 30) * 3 + 2 : Math.sin(t * 2.5) * 1;
+        if (bite) v.extra.lineStyle(1.5, 0xffffff, 0.7).strokeEllipse(bx, by + 2, 22 + Math.sin(t * 10) * 6, 9);
+        v.extra.fillStyle(0xffffff).fillCircle(bx, by + off - 2, 3);
+        v.extra.fillStyle(0xe03030).fillCircle(bx, by + off - 4, 3);
+        v.extra.setDepth(-8000);
+      }
+    }
+  }
+
+  private drawMon(v: View, m: MonsterPub, t: number, now: number) {
+    const g = v.g;
+    g.clear(); v.extra.clear();
+    if (m.dead) {
+      const a = Math.max(0, 1 - (now - v.deadAt) / 1500);
+      g.setAlpha(a).setVisible(a > 0);
+      if (a <= 0) return;
+    } else g.setAlpha(now - v.flashAt < 140 ? 0.5 : 1).setVisible(true);
+    drawMonster(v.p, m.kind as MonsterKind, t + v.id.length, m.moving, m.dead);
+    g.setScale(v.dir === 1 ? -1 : 1, 1).setPosition(v.x, v.y).setDepth(v.y);
+    if (!m.dead && (m.hp < m.maxHp || this.target === m.id)) {
+      const w = 26, y = v.y - (m.kind === 'deer' ? 46 : 28);
+      v.extra.fillStyle(0x000000, 0.6).fillRect(v.x - w / 2 - 1, y - 1, w + 2, 5);
+      v.extra.fillStyle(0xd83a3a).fillRect(v.x - w / 2, y, (w * m.hp) / m.maxHp, 3);
+      v.extra.setDepth(1e6 - 1);
+    }
+    if (m.stunned && !m.dead) {
+      for (let i = 0; i < 3; i++) {
+        const a = t * 5 + (i * Math.PI * 2) / 3;
+        v.extra.fillStyle(0xffe14a).fillCircle(v.x + Math.cos(a) * 9, v.y - 26 + Math.sin(a) * 3, 2);
+      }
+      v.extra.setDepth(1e6 - 1);
+    }
+  }
+
+  // ---------------- эффекты ----------------
+
+  private posOf(id: string): { x: number; y: number } | null {
+    if (id === `p${S.slot}`) return { x: this.me.x, y: this.me.y };
+    const v = this.views.get(id);
+    return v ? { x: v.x, y: v.y } : null;
+  }
+
+  floatText(x: number, y: number, text: string, color: string, size = 14, delay = 0) {
+    const tx = this.add.text(x, y, text, { fontFamily: 'Trebuchet MS, sans-serif', fontSize: `${size}px`, color, stroke: '#000000', strokeThickness: 3, fontStyle: 'bold' })
+      .setOrigin(0.5).setDepth(1e6 + 1).setResolution(2).setAlpha(delay ? 0 : 1);
+    this.tweens.add({ targets: tx, y: y - 30, alpha: { from: 1, to: 0 }, duration: 1100, delay, ease: 'Cubic.out', onComplete: () => tx.destroy() });
+  }
+
+  private puff(x: number, y: number, color = 0xd8c8a0, n = 10) {
+    for (let i = 0; i < n; i++) {
+      const c = this.add.circle(x, y, 3 + Math.random() * 4, color, 0.8).setDepth(1e5);
+      this.tweens.add({ targets: c, x: x + (Math.random() - 0.5) * 50, y: y - Math.random() * 40, alpha: 0, scale: 0.3, duration: 600 + Math.random() * 400, onComplete: () => c.destroy() });
+    }
+  }
+
+  fx(f: Fx) {
+    switch (f.type) {
+      case 'hit': {
+        const tp = this.posOf(f.target);
+        const fromView = f.from ? this.views.get(f.from) : undefined;
+        if (fromView) fromView.attackAt = performance.now();
+        const tv = this.views.get(f.target);
+        if (tv) tv.flashAt = performance.now();
+        if (!tp) return;
+        const isPlayer = f.target.startsWith('p');
+        if (f.kind === 'fireball' && f.from) {
+          const fp = this.posOf(f.from);
+          if (fp) {
+            const ball = this.add.circle(fp.x, fp.y - 40, 5, 0xff8a20).setDepth(1e5);
+            const glow = this.add.circle(fp.x, fp.y - 40, 10, 0xffc040, 0.35).setDepth(1e5);
+            this.tweens.add({ targets: [ball, glow], x: tp.x, y: tp.y - 12, duration: 220, onComplete: () => { ball.destroy(); glow.destroy(); this.puff(tp.x, tp.y - 12, 0xff7a20, 6); } });
+            this.floatText(tp.x, tp.y - 30, `-${f.amount}`, '#ffe0a0', 14, 220);
+            sfx('fire');
+            return;
+          }
+        }
+        if (f.kind === 'bash') { this.puff(tp.x, tp.y - 10, 0xffffff, 6); sfx('bash'); }
+        else sfx(isPlayer ? 'hurt' : 'hit');
+        this.floatText(tp.x, tp.y - 30, `-${f.amount}`, isPlayer ? '#ff6060' : '#ffffff');
+        return;
+      }
+      case 'heal': {
+        const tp = this.posOf(f.target);
+        if (!tp) return;
+        const ring = this.add.circle(tp.x, tp.y - 16, 8, 0x60ff90, 0.5).setDepth(1e5);
+        this.tweens.add({ targets: ring, scale: 3.5, alpha: 0, duration: 600, onComplete: () => ring.destroy() });
+        const fv = this.views.get(f.from); if (fv) fv.attackAt = performance.now();
+        this.floatText(tp.x, tp.y - 40, `+${f.amount}`, '#70ff90');
+        sfx('heal');
+        return;
+      }
+      case 'levelup': {
+        const tp = this.posOf(`p${f.slot}`);
+        if (tp) {
+          this.floatText(tp.x, tp.y - 60, `Уровень ${f.level}!`, '#ffd84a', 18);
+          for (let i = 0; i < 2; i++) {
+            const r = this.add.circle(tp.x, tp.y - 16, 10, 0xffd84a, 0.4).setDepth(1e5);
+            this.tweens.add({ targets: r, scale: 5, alpha: 0, duration: 900, delay: i * 250, onComplete: () => r.destroy() });
+          }
+        }
+        sfx('level');
+        return;
+      }
+      case 'xp': {
+        if (f.slot !== S.slot) return;
+        this.floatText(this.me.x, this.me.y - 58, `+${f.amount} опыта`, '#9ad0ff', 12, 150);
+        return;
+      }
+      case 'loot': {
+        const tp = this.posOf(`p${f.slot}`);
+        if (tp) this.floatText(tp.x, tp.y - 70, f.text, '#ffe9a0', 12, 300);
+        return;
+      }
+      case 'collect': {
+        const o = this.map.objects.find(o => o.id === f.id);
+        if (o) this.puff(o.x, o.y);
+        sfx('collect');
+        return;
+      }
+      case 'campfireLit': {
+        const o = this.map?.objects.find(o => o.id === 'campfire');
+        if (o && this.loc === 'village') { this.puff(o.x, o.y - 10, 0xffa030, 16); this.cameras.main.flash(250, 255, 180, 80); }
+        sfx('fire');
+        return;
+      }
+      case 'repair': {
+        if (this.loc !== 'village') return;
+        const o = this.map.objects.find(o => o.id === f.id);
+        if (o) for (let i = 0; i < 3; i++) this.time.delayedCall(i * 150, () => this.puff(o.x + (i - 1) * 50, o.y - 20, 0xd8c8a0, 12));
+        this.cameras.main.shake(200, 0.004);
+        sfx('collect');
+        return;
+      }
+      case 'bite': {
+        if (f.slot === S.slot) { sfx('bite'); this.hud.toast('Клюёт! Подсекайте!'); }
+        return;
+      }
+      case 'catch': {
+        const tp = this.posOf(`p${f.slot}`);
+        if (tp) this.floatText(tp.x, tp.y - 60, `Поймал: ${f.name}!`, '#a0e8ff', 14);
+        if (f.slot === S.slot) sfx('catch');
+        return;
+      }
+      case 'miss': {
+        const tp = this.posOf(`p${f.slot}`);
+        if (tp) this.floatText(tp.x, tp.y - 60, 'Рыба ушла...', '#cccccc', 12);
+        return;
+      }
+      case 'eat': {
+        const tp = this.posOf(`p${f.slot}`);
+        if (tp) this.floatText(tp.x, tp.y - 60, 'Ням!', '#ffcf80', 13);
+        return;
+      }
+      case 'revive': {
+        const tp = this.posOf(`p${f.slot}`);
+        if (tp) { this.puff(tp.x, tp.y - 10, 0x90ffb0, 12); this.floatText(tp.x, tp.y - 60, 'На ногах!', '#90ffb0', 14); }
+        sfx('heal');
+        return;
+      }
+      case 'cook': {
+        const o = this.map?.objects.find(o => o.id === 'campfire');
+        if (o && this.loc === 'village') { this.puff(o.x, o.y - 20, 0xbbbbbb, 8); this.floatText(o.x, o.y - 40, `Пожарено: ${f.n}`, '#ffcf80', 13); }
+        sfx('collect');
+        return;
+      }
+    }
+  }
+
+  // ---------------- контекстное действие ----------------
+
+  private updateContext() {
+    const mine = S.mine();
+    if (!mine) return this.hud.setContext(null);
+    if (mine.pose === 'sleep') return this.hud.setContext('Встать', () => socketEmit('wake'));
+    if (mine.pose === 'downed') return this.hud.setContext(null);
+    if (mine.pose === 'fish') {
+      if (mine.fishPhase === 'bite') return this.hud.setContext('Подсечь!', () => socketEmit('fish', { action: 'hook' }));
+      if (mine.fishPhase === 'wait') return this.hud.setContext('Смотать удочку', () => socketEmit('fish', { action: 'stop' }));
+      return this.hud.setContext('Забросить', () => socketEmit('fish', { action: 'cast' }));
+    }
+    if (mine.pose === 'sit') return this.hud.setContext('Встать', () => socketEmit('sit'));
+    // напарник без сознания
+    const partner = S.partner();
+    if (partner && partner.loc === this.loc && partner.pose === 'downed' && Math.hypot(partner.x - this.me.x, partner.y - this.me.y) < 120) {
+      return this.hud.setContext('Поднять напарника', () => this.goDo({ type: 'revive', slot: partner.slot }, partner.x, partner.y));
+    }
+    const os = S.world?.objState ?? {};
+    let best: MapObj | null = null, bd = 64;
+    for (const o of this.map.objects) {
+      if ((o.kind === 'trash' || o.kind === 'material') && os[o.id] === 'removed') continue;
+      if (o.kind === 'table' || o.kind === 'plant') continue;
+      if (o.kind === 'fishSpot' && !S.world?.flags.fishing) continue;
+      if (o.kind === 'bed' && o.slot !== S.slot) continue;
+      const d = Math.hypot(o.x - this.me.x, o.y - this.me.y);
+      if (d < bd) { bd = d; best = o; }
+    }
+    if (!best) return this.hud.setContext(null);
+    const o = best;
+    const label = ({
+      trash: 'Собрать мусор', material: 'Собрать', sign: 'Осмотреть', gate: os.gate === 'repaired' ? null : 'Починить калитку',
+      campfire: os.campfire === 'lit' ? 'Костёр' : 'Разжечь костёр', house: os.house === 'repaired' ? 'Войти в дом' : 'Починить дом',
+      bed: 'Лечь спать', chestKnight: 'Открыть сундук', chestMage: 'Открыть сундук', sharedChest: 'Общий сундук',
+      fisherman: 'Поговорить', fishSpot: 'Рыбачить', table: null, plant: null, houseExit: null,
+    } as Record<string, string | null>)[o.kind];
+    if (!label) return this.hud.setContext(null);
+    this.hud.setContext(label, () => { const pt = approachPoint(this.map, o, this.me.x, this.me.y); this.goDo({ type: 'interact', id: o.id }, pt.x, pt.y); });
+  }
+}
+
+function dirOf(dx: number, dy: number, prev: number) {
+  if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return prev;
+  return Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 1 : 2) : (dy < 0 ? 3 : 0);
+}
+
+let emitFn: (ev: string, d?: unknown) => void = () => {};
+export function setEmitter(fn: (ev: string, d?: unknown) => void) { emitFn = fn; }
+function socketEmit(ev: string, d?: unknown) { emitFn(ev, d); }
