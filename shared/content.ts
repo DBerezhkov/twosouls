@@ -30,26 +30,12 @@ export interface LocationDef {
   freedFlag?: string;
   /** Нарисованный фон вместо тайлов: [до восстановления, после]. Карта тогда только задаёт проходимость. */
   backdrop?: [string, string];
-  /** Кроны поверх фона, слегка качаются (картинки assets/<key>.png, x/y - левый верхний угол в px карты). */
-  foliage?: { key: string; x: number; y: number }[];
 }
 
 export const LOCATIONS: Record<LocId, LocationDef> = {
   edge: {
     id: 'edge', name: 'Лесная опушка', indoor: false, spawns: [], respawn: 'none',
     backdrop: ['forest/forest_edge', 'forest/forest_edge'],
-    foliage: [
-      { key: 'forest/leaves_0', x: 207, y: 0 },
-      { key: 'forest/leaves_1', x: 622, y: 0 },
-      { key: 'forest/leaves_2', x: 1377, y: 0 },
-      { key: 'forest/leaves_3', x: 0, y: 382 },
-      { key: 'forest/leaves_4', x: 327, y: 612 },
-      { key: 'forest/leaves_5', x: 1467, y: 652 },
-      { key: 'forest/leaves_6', x: 1042, y: 142 },
-      { key: 'forest/leaves_7', x: 532, y: 445 },
-      { key: 'forest/leaves_8', x: 622, y: 132 },
-      { key: 'forest/leaves_9', x: 0, y: 0 },
-    ],
     // Сетка под фон assets/forest/forest_edge.jpg (1920x832), генератор: tools/forest_edge_map.py.
     map: [
       'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXEEEEEXXXXXXXXXXXXXXXXX',
