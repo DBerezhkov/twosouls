@@ -1,6 +1,7 @@
 // Спрайты героев из атласов client/public/assets/heroes (собирает tools/hero_sheets.py).
 import type { ClassId, Gender, SlotId } from '../../../shared/config.ts';
 import { HERO_SHEETS } from './heroes.gen.ts';
+import { HERO_RUN } from './heroRun.gen.ts';
 
 /** Размер героя в мире: кадр рисуется в этом масштабе (герой примерно 45 px ростом). */
 export const HERO_SCALE = 0.92;
@@ -13,6 +14,14 @@ export const F = { idle: 0, step1: 1, step2: 2, swing: 3, thrust: 4, guard: 5, b
 export const heroKey = (cls: ClassId, gender: Gender) => `hero_${cls}_${gender}`;
 export const heroUrl = (cls: ClassId, gender: Gender) => `assets/heroes/${cls}_${gender}.png`;
 export const sheetOf = (cls: ClassId, gender: Gender) => HERO_SHEETS[`${cls}_${gender}`];
+
+/** Бег из отдельного листа (tools/hero_run.py): строка = направление игры, 6 кадров. */
+export const runKey = (cls: ClassId, gender: Gender) => `hero_${cls}_${gender}_run`;
+export const runUrl = (cls: ClassId, gender: Gender) => `assets/heroes/${cls}_${gender}_run.png`;
+export const runSheetOf = (cls: ClassId, gender: Gender) => HERO_RUN[`${cls}_${gender}`];
+/** Комплекты одежды, на которые похож герой в листе бега; в остальных он ходит старыми кадрами. */
+const RUN_TIERS: Record<string, number[]> = { knight_m: [1, 2] };
+export const hasRun = (cls: ClassId, gender: Gender, tier: number) => !!RUN_TIERS[`${cls}_${gender}`]?.includes(tier);
 
 /** Комплект одежды: 0 без доспеха/мантии, дальше по уровню вещи. */
 export function heroTier(cls: ClassId, equip: Partial<Record<SlotId, number>>): number {

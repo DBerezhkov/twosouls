@@ -7,7 +7,7 @@ import {
 } from '../../../shared/maps.ts';
 import type { Fx, MonsterPub, PlayerPub } from '../../../shared/types.ts';
 import { drawFisherman, drawGroundTile, drawMonster, drawObject, drawSleeper, OBJ_SIZE, type ObjArt } from './art.ts';
-import { F, HERO_K, HERO_SCALE, heroFrame, heroKey, heroTier, heroUrl, sheetOf } from './heroSprites.ts';
+import { F, HERO_K, HERO_SCALE, hasRun, heroFrame, heroKey, heroTier, heroUrl, runKey, runSheetOf, runUrl, sheetOf } from './heroSprites.ts';
 import { GfxPainter } from './painter.ts';
 import { S } from './state.ts';
 import { sfx } from './sound.ts';
@@ -97,6 +97,8 @@ export class GameScene extends Phaser.Scene {
     for (const cls of ['knight', 'mage'] as const) for (const g of ['m', 'f'] as const) {
       const s = sheetOf(cls, g);
       this.load.spritesheet(heroKey(cls, g), heroUrl(cls, g), { frameWidth: s.w, frameHeight: s.h });
+      const r = runSheetOf(cls, g);
+      if (r) this.load.spritesheet(runKey(cls, g), runUrl(cls, g), { frameWidth: r.w, frameHeight: r.h });
     }
     for (const k of [...TRASH_IMG, ...MATERIAL_IMG]) this.load.image(k, `assets/props/${k}.png`);
     this.load.spritesheet('fireAnim', 'assets/props/fire_anim.png', { frameWidth: 130, frameHeight: 153 });
@@ -637,6 +639,7 @@ export class GameScene extends Phaser.Scene {
     const spr = v.spr;
     const tier = heroTier(pl.cls, pl.equip);
     const frame = (dir: number, col: number) => heroFrame(pl.cls, pl.gender, tier, dir, col);
+    if (spr.texture.key !== heroKey(pl.cls, pl.gender)) spr.setTexture(heroKey(pl.cls, pl.gender));
     spr.setOrigin(0.5, (sh.h - sh.foot) / sh.h).setRotation(0).setAlpha(1).setVisible(true).setCrop();
     spr.setPosition(v.x, v.y).setDepth(v.y);
 
@@ -664,6 +667,9 @@ export class GameScene extends Phaser.Scene {
     } else if (atk >= 0 && atk <= 1) { // удар: замах и выпад (у щита - блок и толчок)
       const [a, b] = v.atkKind === 'bash' ? [F.guard, F.bash] : [F.swing, F.thrust];
       spr.setFrame(frame(v.dir, atk < 0.45 ? a : b));
+    } else if (v.moving && pl.pose !== 'downed' && hasRun(pl.cls, pl.gender, tier)) { // бег из отдельного листа
+      const rs = runSheetOf(pl.cls, pl.gender);
+      spr.setTexture(runKey(pl.cls, pl.gender), v.dir * rs.cols + Math.floor(t * 12) % rs.cols).setOrigin(0.5, (rs.h - rs.foot) / rs.h);
     } else if (v.moving && pl.pose !== 'downed') {
       spr.setFrame(frame(v.dir, [F.step1, F.idle, F.step2, F.idle][Math.floor(t * 7) % 4]));
     } else spr.setFrame(frame(pl.pose === 'downed' ? 0 : v.dir, F.idle));
