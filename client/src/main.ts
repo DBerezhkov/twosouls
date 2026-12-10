@@ -48,21 +48,25 @@ async function showMenu(msg = '') {
   const params = new URLSearchParams(location.search);
   const joinCode = params.get('join') ?? '';
   const el = screen(h(`
-    <div class="menu">
-      <h1>Две души</h1>
-      <p class="sub">уютная RPG на двоих</p>
-      <div class="heroes"></div>
-      <label>Ваше имя <input id="name" maxlength="16" placeholder="Как вас зовут?" value="${esc(getName())}"></label>
-      <div class="btns">
-        <button id="create" class="big">Создать игру</button>
-        <div class="row"><input id="code" maxlength="6" placeholder="КОД" value="${esc(joinCode)}"><button id="join">Присоединиться</button></div>
+    <div class="menu main">
+      <div class="col">
+        <h1>Две души</h1>
+        <p class="sub">уютная RPG на двоих</p>
+        <div class="heroes"></div>
       </div>
-      ${worlds.length ? `<h3>Продолжить</h3><div class="worlds">${worlds.map(worldCard).join('')}</div>` : ''}
-      <button id="settings" class="link">Настройки</button>
-      <p class="err">${esc(msg)}</p>
+      <div class="col">
+        <label>Ваше имя <input id="name" maxlength="16" placeholder="Как вас зовут?" value="${esc(getName())}"></label>
+        <div class="btns">
+          <button id="create" class="big">Создать игру</button>
+          <div class="row"><input id="code" maxlength="6" placeholder="КОД" value="${esc(joinCode)}"><button id="join">Присоединиться</button></div>
+        </div>
+        ${worlds.length ? `<h3>Продолжить</h3><div class="worlds">${worlds.map(worldCard).join('')}</div>` : ''}
+        <button id="settings" class="link">Настройки</button>
+        <p class="err">${esc(msg)}</p>
+      </div>
     </div>`));
   const heroes = el.querySelector('.heroes')!;
-  for (const [c, g] of [['knight', 'm'], ['mage', 'f'], ['mage', 'm'], ['knight', 'f']] as [ClassId, Gender][]) heroes.appendChild(charCanvas(c, g, true, 2));
+  for (const [c, g] of [['knight', 'm'], ['mage', 'f'], ['mage', 'm'], ['knight', 'f']] as [ClassId, Gender][]) heroes.appendChild(charCanvas(c, g, true, 4));
   const nameInput = el.querySelector<HTMLInputElement>('#name')!;
   const needName = async () => {
     const n = nameInput.value.trim();
@@ -170,7 +174,7 @@ function renderLobby(st: LobbyState) {
       const card = h(`<button class="pick ${sel ? 'sel' : ''}" ${taken ? 'disabled' : ''}>
         <b>${CLASSES[cls].name}</b><small>${g === 'm' ? (cls === 'knight' ? 'рыцарь' : 'волшебник') : (cls === 'knight' ? 'воительница' : 'волшебница')}</small>
         ${taken ? '<i>занято</i>' : ''}</button>`);
-      card.insertBefore(charCanvas(cls, g, true, 2), card.firstChild);
+      card.insertBefore(charCanvas(cls, g, true, 5), card.firstChild);
       card.addEventListener('click', () => socket.emit('lobbyPick', { cls, gender: g }));
       picks.appendChild(card);
     }
