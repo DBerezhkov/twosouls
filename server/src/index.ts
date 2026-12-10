@@ -34,7 +34,7 @@ function summary(wf: WorldFile, token: string) {
     id: wf.meta.id, code: wf.meta.code, started: wf.meta.started, slot: me.slot,
     me: me.name, partner: partner?.name ?? null,
     day: wf.save?.day ?? 0,
-    levels: sp ? sp.map(p => ({ name: p.name, cls: p.cls, level: p.level })) : [],
+    levels: sp ? sp.filter(Boolean).map(p => ({ name: p.name, cls: p.cls, level: p.level })) : [],
   };
 }
 
