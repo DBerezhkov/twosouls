@@ -1,7 +1,6 @@
 // Главное меню и лобби (HTML). После старта мира запускается игра.
 import { CLASSES, SOLO_START, type ClassId, type Gender } from '../../shared/config.ts';
-import { drawCharacter } from './game/art.ts';
-import { CanvasPainter } from './game/painter.ts';
+import { heroFrontCanvas } from './game/heroSprites.ts';
 import { call, getName, getToken, hello, setName, setToken, socket, type WorldSummary } from './net.ts';
 import { startGame, stopUnloadWarning, type InitData } from './game/game.ts';
 
@@ -18,25 +17,6 @@ function screen(el: HTMLElement) {
   el.classList.add('screen');
   ui.appendChild(el);
   return el;
-}
-
-function charCanvas(cls: ClassId, gender: Gender, equipped: boolean, scale = 3) {
-  const c = document.createElement('canvas');
-  c.width = 40 * scale; c.height = 56 * scale;
-  const ctx = c.getContext('2d')!;
-  const p = new CanvasPainter(ctx);
-  const equip = equipped ? (cls === 'knight' ? { sword: 0, shield: 0, armor: 0 } : { staff: 0, robe: 0 }) : {};
-  const t0 = performance.now();
-  const draw = () => {
-    if (!c.isConnected) return;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, c.width, c.height);
-    ctx.setTransform(scale, 0, 0, scale, 20 * scale, 52 * scale);
-    drawCharacter(p, { cls, gender, equip }, { dir: 0, t: (performance.now() - t0) / 1000, moving: false, pose: 'idle', attack: -1 });
-    requestAnimationFrame(draw);
-  };
-  requestAnimationFrame(draw);
-  return c;
 }
 
 // ---------------- меню ----------------
@@ -66,7 +46,7 @@ async function showMenu(msg = '') {
       </div>
     </div>`));
   const heroes = el.querySelector('.heroes')!;
-  for (const [c, g] of [['knight', 'm'], ['mage', 'f'], ['mage', 'm'], ['knight', 'f']] as [ClassId, Gender][]) heroes.appendChild(charCanvas(c, g, true, 4));
+  for (const [c, g] of [['knight', 'm'], ['mage', 'f'], ['mage', 'm'], ['knight', 'f']] as [ClassId, Gender][]) heroes.appendChild(heroFrontCanvas(c, g, 1, 1.7));
   const nameInput = el.querySelector<HTMLInputElement>('#name')!;
   const needName = async () => {
     const n = nameInput.value.trim();
@@ -174,7 +154,7 @@ function renderLobby(st: LobbyState) {
       const card = h(`<button class="pick ${sel ? 'sel' : ''}" ${taken ? 'disabled' : ''}>
         <b>${CLASSES[cls].name}</b><small>${g === 'm' ? (cls === 'knight' ? 'рыцарь' : 'волшебник') : (cls === 'knight' ? 'воительница' : 'волшебница')}</small>
         ${taken ? '<i>занято</i>' : ''}</button>`);
-      card.insertBefore(charCanvas(cls, g, true, 5), card.firstChild);
+      card.insertBefore(heroFrontCanvas(cls, g, 1, 1.6), card.firstChild);
       card.addEventListener('click', () => socket.emit('lobbyPick', { cls, gender: g }));
       picks.appendChild(card);
     }

@@ -6,7 +6,8 @@ import {
   approachPoint, findPath, getMap, isExitPx, moveWithCollision, type MapObj, type ParsedMap,
 } from '../../../shared/maps.ts';
 import type { Fx, MonsterPub, PlayerPub } from '../../../shared/types.ts';
-import { drawCharacter, drawFisherman, drawGroundTile, drawMonster, drawObject, drawSleeper, OBJ_SIZE, type ObjArt } from './art.ts';
+import { drawFisherman, drawGroundTile, drawMonster, drawObject, drawSleeper, OBJ_SIZE, type ObjArt } from './art.ts';
+import { F, HERO_SCALE, heroFrame, heroKey, heroTier, heroUrl, sheetOf } from './heroSprites.ts';
 import { GfxPainter } from './painter.ts';
 import { S } from './state.ts';
 import { sfx } from './sound.ts';
@@ -20,7 +21,9 @@ interface View {
   id: string;
   g: Phaser.GameObjects.Graphics;
   p: GfxPainter;
-  extra: Phaser.GameObjects.Graphics; // полоска здоровья, поплавок
+  extra: Phaser.GameObjects.Graphics; // полоска здоровья, поплавок, тень героя
+  spr?: Phaser.GameObjects.Sprite; // спрайт героя
+  atkKind?: 'sword' | 'bash' | 'cast';
   label?: Phaser.GameObjects.Text;
   x: number; y: number; tx: number; ty: number;
   dir: number; moving: boolean;
@@ -89,6 +92,10 @@ export class GameScene extends Phaser.Scene {
   constructor() { super('game'); }
 
   preload() {
+    for (const cls of ['knight', 'mage'] as const) for (const g of ['m', 'f'] as const) {
+      const s = sheetOf(cls, g);
+      this.load.spritesheet(heroKey(cls, g), heroUrl(cls, g), { frameWidth: s.w, frameHeight: s.h });
+    }
     for (const k of [...TRASH_IMG, ...MATERIAL_IMG]) this.load.image(k, `assets/props/${k}.png`);
     for (const l of Object.values(LOCATIONS)) {
       for (const k of l.backdrop ?? []) if (!this.textures.exists(k)) this.load.image(k, `assets/${k}.jpg`);
@@ -570,7 +577,7 @@ export class GameScene extends Phaser.Scene {
     return v;
   }
 
-  private destroyView(v: View) { v.g.destroy(); v.extra.destroy(); v.label?.destroy(); }
+  private destroyView(v: View) { v.g.destroy(); v.extra.destroy(); v.label?.destroy(); v.spr?.destroy(); }
 
   private updateViews(t: number) {
     const snap = S.snap;
@@ -615,22 +622,45 @@ export class GameScene extends Phaser.Scene {
   private drawPlayer(v: View, pl: PlayerPub, t: number, now: number) {
     const g = v.g;
     g.clear(); v.extra.clear();
-    g.setRotation(0).setAlpha(1).setScale(1, 1);
-    const look = { cls: pl.cls, gender: pl.gender, equip: pl.equip };
-    const atk = (now - v.attackAt) / 280;
-    if (pl.pose === 'sleep') {
+    g.setRotation(0).setAlpha(1).setScale(1, 1).setPosition(v.x, v.y);
+    const sh = sheetOf(pl.cls, pl.gender);
+    if (!v.spr) v.spr = this.add.sprite(v.x, v.y, heroKey(pl.cls, pl.gender)).setScale(HERO_SCALE);
+    const spr = v.spr;
+    const tier = heroTier(pl.cls, pl.equip);
+    const frame = (dir: number, col: number) => heroFrame(pl.cls, pl.gender, tier, dir, col);
+    spr.setOrigin(0.5, (sh.h - sh.foot) / sh.h).setRotation(0).setAlpha(1).setVisible(true).setCrop();
+    spr.setPosition(v.x, v.y).setDepth(v.y);
+
+    if (pl.pose === 'sleep') { // одеяло кодом, сверху голова героя на подушке
       const inBed = this.loc === 'house';
-      drawSleeper(v.p, look, t, inBed);
+      drawSleeper(v.p, t, inBed);
       g.setPosition(v.x, v.y + (inBed ? 40 : 10)).setDepth(v.y + 40);
+      spr.setFrame(frame(0, F.idle)).setCrop(0, 0, sh.w, sh.h - sh.foot - 62);
+      spr.setPosition(v.x, v.y + (inBed ? 40 : 10) - 42 + 80 * HERO_SCALE).setDepth(v.y + 41); // голова там, где была подушка
       v.label?.setPosition(v.x, v.y - 30).setDepth(1e6).setText(`${pl.name} 💤`).setAlpha(0.8);
       return;
     }
-    drawCharacter(v.p, look, { dir: v.dir, t, moving: v.moving, pose: pl.pose === 'downed' ? 'idle' : pl.pose, attack: atk >= 0 && atk <= 1 ? atk : -1 });
-    g.setScale(v.dir === 1 ? -1 : 1, 1);
-    g.setPosition(v.x, v.y).setDepth(v.y);
-    if (pl.pose === 'downed') { g.setRotation(-Math.PI / 2).setAlpha(0.75); g.setPosition(v.x - 14, v.y - 4); }
-    if (now - v.flashAt < 160) g.setAlpha(0.45);
-    if (pl.status === 'reconnecting') g.setAlpha(0.5);
+
+    v.extra.fillStyle(0x000000, 0.28).fillEllipse(v.x, v.y, 26, 9).setDepth(-8000); // тень
+    const atk = (now - v.attackAt) / 360;
+    if (pl.pose === 'fish') {
+      const fd = v.dir === 1 ? 1 : 2; // удочка в сторону взгляда
+      spr.setFrame(frame(fd, F.idle));
+      g.lineStyle(1.5, 0x8a5a2b).lineBetween(8, -20, 30, -44);
+      g.lineStyle(0.7, 0xeeeeee, 0.8).lineBetween(30, -44, 40, -10);
+      g.setScale(fd === 1 ? -1 : 1, 1).setDepth(v.y + 1);
+    } else if (pl.pose === 'sit') { // стойка без ног и чуть ниже: сидит
+      spr.setFrame(frame(0, F.idle)).setCrop(0, 0, sh.w, sh.h - sh.foot - 22);
+      spr.setY(v.y + 22 * HERO_SCALE - 4);
+    } else if (atk >= 0 && atk <= 1) { // удар: замах и выпад (у щита - блок и толчок)
+      const [a, b] = v.atkKind === 'bash' ? [F.guard, F.bash] : [F.swing, F.thrust];
+      spr.setFrame(frame(v.dir, atk < 0.45 ? a : b));
+    } else if (v.moving && pl.pose !== 'downed') {
+      spr.setFrame(frame(v.dir, [F.step1, F.idle, F.step2, F.idle][Math.floor(t * 7) % 4]));
+    } else spr.setFrame(frame(pl.pose === 'downed' ? 0 : v.dir, F.idle));
+    if (pl.pose === 'downed') { spr.setRotation(-Math.PI / 2).setAlpha(0.75).setPosition(v.x - 14, v.y - 4); }
+    if (now - v.flashAt < 160) spr.setAlpha(0.45);
+    if (pl.status === 'reconnecting') spr.setAlpha(0.5);
     const label = pl.status === 'reconnecting' ? `${pl.name} (нет связи)` : pl.pose === 'downed' ? `${pl.name} - без сознания` : pl.name;
     v.label?.setPosition(v.x, v.y - 46).setDepth(1e6).setText(label).setAlpha(1).setColor(pl.slot === S.slot ? '#fff6c0' : '#ffffff');
     // поплавок
@@ -700,7 +730,7 @@ export class GameScene extends Phaser.Scene {
       case 'hit': {
         const tp = this.posOf(f.target);
         const fromView = f.from ? this.views.get(f.from) : undefined;
-        if (fromView) fromView.attackAt = performance.now();
+        if (fromView) { fromView.attackAt = performance.now(); fromView.atkKind = f.kind === 'bash' ? 'bash' : f.kind === 'fireball' ? 'cast' : 'sword'; }
         const tv = this.views.get(f.target);
         if (tv) tv.flashAt = performance.now();
         if (!tp) return;
@@ -726,7 +756,7 @@ export class GameScene extends Phaser.Scene {
         if (!tp) return;
         const ring = this.add.circle(tp.x, tp.y - 16, 8, 0x60ff90, 0.5).setDepth(1e5);
         this.tweens.add({ targets: ring, scale: 3.5, alpha: 0, duration: 600, onComplete: () => ring.destroy() });
-        const fv = this.views.get(f.from); if (fv) fv.attackAt = performance.now();
+        const fv = this.views.get(f.from); if (fv) { fv.attackAt = performance.now(); fv.atkKind = 'cast'; }
         this.floatText(tp.x, tp.y - 40, `+${f.amount}`, '#70ff90');
         sfx('heal');
         return;

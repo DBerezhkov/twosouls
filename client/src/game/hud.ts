@@ -2,8 +2,7 @@
 import { CLASSES, EQUIPMENT, ITEMS, TIER_MULT, TIER_NAMES, type ItemId } from '../../../shared/config.ts';
 import { LOCATIONS, QUESTS, WORLD_MAP, type LocId } from '../../../shared/content.ts';
 import type { ChatMsg, Inventory, PlayerPub } from '../../../shared/types.ts';
-import { drawCharacter } from './art.ts';
-import { CanvasPainter } from './painter.ts';
+import { heroPortrait, heroTier } from './heroSprites.ts';
 import { S } from './state.ts';
 import { getSfxVolume, setSfxVolume, sfx } from './sound.ts';
 import type { Voice } from './voice.ts';
@@ -165,12 +164,7 @@ export class Hud {
   }
 
   private portrait(pl: PlayerPub) {
-    const c = document.createElement('canvas');
-    c.width = 48; c.height = 48;
-    const ctx = c.getContext('2d')!;
-    ctx.setTransform(1.6, 0, 0, 1.6, 24, 70);
-    drawCharacter(new CanvasPainter(ctx), { cls: pl.cls, gender: pl.gender, equip: pl.equip }, { dir: 0, t: 0, moving: false, pose: 'idle', attack: -1 });
-    return c;
+    return heroPortrait(pl.cls, pl.gender, heroTier(pl.cls, pl.equip), 48);
   }
 
   private renderParty() {

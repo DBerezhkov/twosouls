@@ -1,168 +1,9 @@
 // Временная графика, нарисованная кодом. Заменяется на спрайты без изменения логики:
-// сцена знает только функции drawCharacter / drawMonster / drawObject.
-import type { ClassId, Gender, MonsterKind, SlotId } from '../../../shared/config.ts';
-import type { Pose } from '../../../shared/types.ts';
+// сцена знает только функции drawMonster / drawObject (герои уже спрайтами, см. heroSprites.ts).
+import type { MonsterKind } from '../../../shared/config.ts';
 import { hash, type Painter } from './painter.ts';
 
-export interface CharLook {
-  cls: ClassId;
-  gender: Gender;
-  equip: Partial<Record<SlotId, number>>;
-}
-
-export interface CharAnim {
-  dir: number; // 0 вниз, 1 влево, 2 вправо, 3 вверх
-  t: number; // время, сек
-  moving: boolean;
-  pose: Pose;
-  attack: number; // 0..1 фаза удара, -1 нет
-}
-
-const SKIN = 0xf2c9a0, SKIN_D = 0xd9a77f;
-const HAIR: Record<string, number> = { knight_m: 0x5a3a1e, knight_f: 0x9a3b1e, mage_m: 0x2b2522, mage_f: 0xe6cf7a };
-const LINEN = 0xdccca4, LINEN_D = 0xb9a77f, PANTS = 0x6f5a43, BOOTS = 0x4a3324, BELT = 0x5b3a1f;
-const STEEL = 0xb5bec8, STEEL_D = 0x7e8893, STEEL_L = 0xe3e9ee;
-const ROBE = 0x3f4aa8, ROBE_D = 0x2c3478, GOLD = 0xe0b84a;
-const WOOD = 0x8a5a2b, WOOD_D = 0x5e3b1a;
-
-/** Персонаж. Точка (0,0) - под ногами. Влево рисуется зеркально снаружи (scaleX=-1). */
-export function drawCharacter(p: Painter, look: CharLook, a: CharAnim) {
-  const side = a.dir === 1 || a.dir === 2;
-  const back = a.dir === 3;
-  const sit = a.pose === 'sit';
-  const fish = a.pose === 'fish';
-  const walk = a.moving && a.pose === 'idle';
-  const ph = a.t * 10;
-  const bob = walk ? Math.abs(Math.sin(ph)) * 1.5 : Math.sin(a.t * 2.2) * 0.4;
-  const legA = walk ? Math.sin(ph) * 3 : 0;
-  const by = -bob + (sit ? 7 : 0); // смещение тела
-  const hair = HAIR[`${look.cls}_${look.gender}`];
-  const armor = look.equip.armor !== undefined;
-  const robe = look.equip.robe !== undefined;
-  const hasSword = look.equip.sword !== undefined;
-  const hasShield = look.equip.shield !== undefined;
-  const hasStaff = look.equip.staff !== undefined;
-  const female = look.gender === 'f';
-
-  p.ellipse(0, 0, 24, 8, 0x000000, 0.28);
-
-  // щит за спиной, если смотрим вверх
-  if (hasShield && back) drawShield(p, 7, -18 + by, true);
-  if (hasStaff && back) drawStaff(p, 8, by, a, true);
-
-  // ноги
-  if (sit) {
-    p.rect(-6, -4, 5, 4, PANTS); p.rect(1, -4, 5, 4, PANTS);
-    p.rect(-7, -2, 5, 3, BOOTS); p.rect(2, -2, 5, 3, BOOTS);
-  } else if (!robe) {
-    const lc = armor ? STEEL_D : PANTS;
-    if (side) {
-      p.rect(-3 + legA, -11, 4, 10, lc); p.rect(-1 - legA, -11, 4, 10, lc);
-      p.rect(-3 + legA, -3, 6, 3, BOOTS); p.rect(-1 - legA, -3, 6, 3, BOOTS);
-    } else {
-      p.rect(-6, -11 + (legA > 0 ? -legA * 0.5 : 0), 5, 10, lc); p.rect(1, -11 + (legA < 0 ? legA * 0.5 : 0), 5, 10, lc);
-      p.rect(-6, -3, 5, 3, BOOTS); p.rect(1, -3, 5, 3, BOOTS);
-    }
-  }
-
-  // туловище
-  if (robe) {
-    const sw = walk ? Math.sin(ph) * 1.5 : 0;
-    p.poly([-7, -25 + by, 7, -25 + by, 10 + sw, -1, -10 + sw, -1], ROBE);
-    p.poly([-2, -25 + by, 2, -25 + by, 3 + sw, -1, -3 + sw, -1], ROBE_D);
-    p.rect(-10 + sw, -3, 20, 2, GOLD);
-    p.rect(-7, -15 + by, 14, 2, GOLD);
-    if (!side) { p.rect(-3, -1, 3, 2, BOOTS); p.rect(1, -1, 3, 2, BOOTS); }
-  } else {
-    p.rect(-7, -25 + by, 14, 15, armor ? STEEL : LINEN);
-    if (armor) {
-      p.rect(-7, -25 + by, 14, 3, STEEL_L);
-      p.rect(-1, -22 + by, 2, 10, STEEL_D);
-      p.circle(-7, -23 + by, 3.5, STEEL_D); p.circle(7, -23 + by, 3.5, STEEL_D);
-    } else {
-      p.rect(-7, -25 + by, 14, 2, LINEN_D);
-      if (!back && !side) p.poly([-2, -25 + by, 2, -25 + by, 0, -21 + by], SKIN_D);
-    }
-    p.rect(-7, -13 + by, 14, 3, BELT);
-    p.rect(-1, -13 + by, 3, 3, GOLD);
-  }
-
-  // руки
-  const armSwing = walk ? Math.sin(ph) * 3 : 0;
-  const sleeve = robe ? ROBE : armor ? STEEL : LINEN;
-  let handRX = 9, handRY = -13 + by + armSwing;
-  let handLX = -9, handLY = -13 + by - armSwing;
-  if (side) { handRX = 2 + armSwing; handRY = -13 + by; handLX = -2 - armSwing; handLY = -13 + by; }
-  if (a.attack >= 0 && hasSword) { // замах мечом
-    const k = Math.sin(a.attack * Math.PI);
-    handRY -= k * 6; handRX += side ? k * 6 : 0;
-  }
-  if (fish) { handRX = 6; handRY = -17 + by; }
-  if (!side) {
-    p.rect(-11, -24 + by, 4, 10 - armSwing * 0.3, sleeve);
-    p.rect(7, -24 + by, 4, 10 + armSwing * 0.3, sleeve);
-  } else {
-    p.rect(-2 + armSwing * 0.5, -24 + by, 4, 10, sleeve);
-  }
-  p.circle(handLX, handLY, 2.3, SKIN);
-  p.circle(handRX, handRY, 2.3, SKIN);
-
-  // голова
-  const hy = -32 + by;
-  if (!back) {
-    p.circle(0, hy, 7, SKIN);
-    // волосы
-    if (side) {
-      p.ellipse(-2, hy - 3, 14, 9, hair);
-      p.rect(-7, hy - 3, 5, 8, hair);
-      if (female) { p.rect(-8, hy, 4, 12, hair); }
-      p.rect(3, hy - 1, 2, 2, 0x2a1a10);
-    } else {
-      p.ellipse(0, hy - 4, 15, 8, hair);
-      p.rect(-7, hy - 4, 3, 6, hair); p.rect(4, hy - 4, 3, 6, hair);
-      if (female) { p.rect(-8, hy - 3, 3, 13, hair); p.rect(5, hy - 3, 3, 13, hair); }
-      p.rect(-3, hy, 2, 2, 0x2a1a10); p.rect(2, hy, 2, 2, 0x2a1a10);
-      p.rect(-1, hy + 3, 3, 1, 0xc07a6a);
-    }
-  } else {
-    p.circle(0, hy, 7, hair);
-    if (female) { p.rect(-5, hy, 10, 11, hair); p.ellipse(0, hy + 11, 8, 5, hair); }
-  }
-
-  // оружие спереди
-  if (hasSword) drawSword(p, handRX, handRY, a, side, look.equip.sword!);
-  if (hasShield && !back) drawShield(p, side ? 4 : -10, -18 + by, false, side);
-  if (hasStaff && !back) drawStaff(p, side ? handRX + 2 : 10, by, a, false);
-  if (fish) {
-    p.line(handRX, handRY, handRX + 24, handRY - 22, 1.5, WOOD);
-    p.line(handRX + 24, handRY - 22, handRX + 34, handRY + 10, 0.7, 0xeeeeee, 0.8);
-  }
-}
-
-function drawSword(p: Painter, hx: number, hy: number, a: CharAnim, side: boolean, tier: number) {
-  let ang = side ? -0.9 : -1.3;
-  if (a.attack >= 0) ang = -2.2 + a.attack * 2.6;
-  if (a.pose === 'sit') ang = 0.2;
-  const len = 15;
-  const tx = hx + Math.cos(ang) * len, ty = hy + Math.sin(ang) * len;
-  p.line(hx, hy, tx, ty, 3, tier >= 2 ? 0xffffff : STEEL_L);
-  p.line(hx - Math.sin(ang) * 3, hy + Math.cos(ang) * 3, hx + Math.sin(ang) * 3, hy - Math.cos(ang) * 3, 2, WOOD_D);
-  if (tier >= 2) p.circle(tx, ty, 3, 0xffffff, 0.6);
-}
-
-function drawShield(p: Painter, x: number, y: number, back: boolean, side = false) {
-  const w = side ? 7 : 12;
-  p.poly([x - w / 2, y - 7, x + w / 2, y - 7, x + w / 2, y + 2, x, y + 8, x - w / 2, y + 2], back ? WOOD_D : WOOD);
-  p.rect(x - w / 2, y - 7, w, 2, STEEL);
-  if (!back) { p.rect(x - 1, y - 5, 2, 11, STEEL_D); p.circle(x, y - 1, 2, GOLD); }
-}
-
-function drawStaff(p: Painter, x: number, by: number, a: CharAnim, back: boolean) {
-  const lift = a.attack >= 0 ? Math.sin(a.attack * Math.PI) * 5 : 0;
-  p.line(x, -2 + by - lift, x, -40 + by - lift, 2.5, back ? WOOD_D : WOOD);
-  p.circle(x, -42 + by - lift, 4, 0x6fd3ff, 0.9);
-  p.circle(x, -42 + by - lift, 7, 0x6fd3ff, 0.25 + (a.attack >= 0 ? 0.3 : 0));
-}
+const SKIN = 0xf2c9a0, GOLD = 0xe0b84a, STEEL_L = 0xe3e9ee, WOOD = 0x8a5a2b;
 
 /** Монстры. Точка (0,0) - под ногами. Смотрят вправо, влево - зеркально. */
 export function drawMonster(p: Painter, kind: MonsterKind, t: number, moving: boolean, dead: boolean) {
@@ -512,16 +353,12 @@ export function drawGroundTile(p: Painter, ch: string, x: number, y: number, tx:
   }
 }
 
-/** Спящий персонаж: голова на подушке и одеяло. (0,0) - низ кровати. */
-export function drawSleeper(p: Painter, look: CharLook, t: number, inBed: boolean) {
-  const hair = HAIR[`${look.cls}_${look.gender}`];
+/** Спящий персонаж: одеяло (голову рисует спрайт героя). (0,0) - низ кровати. */
+export function drawSleeper(p: Painter, t: number, inBed: boolean) {
   if (!inBed) {
     p.ellipse(0, -10, 30, 10, 0x000000, 0.2);
     p.rect(-12, -46, 24, 42, 0x7a6a4a);
   }
   const breathe = Math.sin(t * 1.6) * 1;
-  p.circle(0, -42, 7, hair);
-  p.circle(0, -40, 6, SKIN);
-  p.rect(-3, -39, 2, 1, 0x2a1a10); p.rect(2, -39, 2, 1, 0x2a1a10);
   p.ellipse(0, -22 + breathe * 0.3, 24, 30 + breathe, inBed ? 0x000000 : 0x5a7aa0, inBed ? 0.12 : 1);
 }
