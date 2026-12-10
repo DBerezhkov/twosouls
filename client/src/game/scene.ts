@@ -70,6 +70,8 @@ export class GameScene extends Phaser.Scene {
   private building?: Phaser.GameObjects.Image;
   private backdrop?: Phaser.GameObjects.Image;
   private flame?: Phaser.GameObjects.Graphics;
+  /** Живой костёр из кадров Димы: стоит на фоне починенной деревни. */
+  private campfire?: Phaser.GameObjects.Sprite;
   private fisherman?: { g: Phaser.GameObjects.Graphics; x: number; y: number };
   private views = new Map<string, View>();
   private camTarget!: Phaser.GameObjects.Zone;
@@ -97,6 +99,7 @@ export class GameScene extends Phaser.Scene {
       this.load.spritesheet(heroKey(cls, g), heroUrl(cls, g), { frameWidth: s.w, frameHeight: s.h });
     }
     for (const k of [...TRASH_IMG, ...MATERIAL_IMG]) this.load.image(k, `assets/props/${k}.png`);
+    this.load.spritesheet('fireAnim', 'assets/props/fire_anim.png', { frameWidth: 130, frameHeight: 153 });
     for (const l of Object.values(LOCATIONS)) {
       for (const k of l.backdrop ?? []) if (!this.textures.exists(k)) this.load.image(k, `assets/${k}.jpg`);
     }
@@ -104,6 +107,7 @@ export class GameScene extends Phaser.Scene {
 
   create() {
     this.makeTextures();
+    this.anims.create({ key: 'fireAnim', frames: this.anims.generateFrameNumbers('fireAnim'), frameRate: 10, repeat: -1 });
     this.camTarget = this.add.zone(0, 0, 1, 1);
     this.cameras.main.startFollow(this.camTarget, true, 0.15, 0.15);
     this.cameras.main.setBackgroundColor('#1b2a1b');
@@ -157,7 +161,7 @@ export class GameScene extends Phaser.Scene {
     this.objSprites.clear();
     for (const v of this.views.values()) this.destroyView(v);
     this.views.clear();
-    this.building = undefined; this.backdrop = undefined; this.flame = undefined; this.fisherman = undefined;
+    this.building = undefined; this.backdrop = undefined; this.flame = undefined; this.campfire = undefined; this.fisherman = undefined;
     this.loc = loc;
     S.loc = loc;
     this.map = getMap(loc);
@@ -229,6 +233,9 @@ export class GameScene extends Phaser.Scene {
         const by = o.y + TILE / 2;
         this.flame = add(this.add.graphics().setDepth(by + 1));
         this.flame.setData('x', o.x + 14); this.flame.setData('y', o.y + 12);
+        // кадры собраны tools/fire_frames.py; origin = центр каменного кольца
+        this.campfire = add(this.add.sprite(o.x + 17, o.y + 21, 'fireAnim').setOrigin(0.501, 0.765).setDepth(by + 1).setVisible(false));
+        this.campfire.play('fireAnim');
         continue;
       }
       const artFn = OBJ_ART[o.kind];
@@ -300,6 +307,8 @@ export class GameScene extends Phaser.Scene {
     }
     const bd = LOCATIONS[this.loc].backdrop;
     if (this.backdrop && bd) this.backdrop.setTexture(os.house === 'repaired' ? bd[1] : bd[0]).setDisplaySize(this.map.w * TILE, this.map.h * TILE);
+    // на починенном фоне огонь стёрт, вместо него горит анимация
+    this.campfire?.setVisible(os.house === 'repaired');
     if (this.building && this.loc === 'village') this.building.setTexture(os.house === 'repaired' ? 'houseFixed' : 'houseBroken');
     const fixed = os.gate === 'repaired';
     for (const o of this.layer) {
@@ -549,7 +558,7 @@ export class GameScene extends Phaser.Scene {
     const lit = S.world?.objState.campfire === 'lit';
     const g = this.flame;
     g.clear();
-    if (!lit) return;
+    if (!lit || this.campfire?.visible) return;
     const x = g.getData('x'), y = g.getData('y');
     g.fillStyle(0xffa030, 0.12).fillCircle(x, y - 8, 40 + Math.sin(t * 7) * 3);
     for (let i = 0; i < 5; i++) {
