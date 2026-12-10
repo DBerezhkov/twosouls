@@ -30,32 +30,59 @@ export interface LocationDef {
   freedFlag?: string;
   /** Нарисованный фон вместо тайлов: [до восстановления, после]. Карта тогда только задаёт проходимость. */
   backdrop?: [string, string];
+  /** Кроны поверх фона, слегка качаются (картинки assets/<key>.png, x/y - левый верхний угол в px карты). */
+  foliage?: { key: string; x: number; y: number }[];
 }
 
 export const LOCATIONS: Record<LocId, LocationDef> = {
   edge: {
     id: 'edge', name: 'Лесная опушка', indoor: false, spawns: [], respawn: 'none',
+    backdrop: ['forest/forest_edge', 'forest/forest_edge'],
+    foliage: [
+      { key: 'forest/leaves_0', x: 207, y: 0 },
+      { key: 'forest/leaves_1', x: 622, y: 0 },
+      { key: 'forest/leaves_2', x: 1377, y: 0 },
+      { key: 'forest/leaves_3', x: 0, y: 382 },
+      { key: 'forest/leaves_4', x: 327, y: 612 },
+      { key: 'forest/leaves_5', x: 1467, y: 652 },
+      { key: 'forest/leaves_6', x: 1042, y: 142 },
+      { key: 'forest/leaves_7', x: 532, y: 445 },
+      { key: 'forest/leaves_8', x: 622, y: 132 },
+      { key: 'forest/leaves_9', x: 0, y: 0 },
+    ],
+    // Сетка под фон assets/forest/forest_edge.jpg (1920x832), генератор: tools/forest_edge_map.py.
     map: [
-      'TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT',
-      'TTTT..,...TTTTT.....TTT...,TTT',
-      'TT.....B.....TT..,......R...TT',
-      'T...R.....,..........TT.....TT',
-      'T.......TT........B..TT.,....T',
-      'TT..,...TT...,..............TT',
-      'T.....................,....::E',
-      'T..P:::::::::::::::::::::::::E',
-      'T.......,.....::.....B.....::E',
-      'TT...B.............,.....R...T',
-      'T.......R...TT...............T',
-      'T..,........TT.....,...TT....T',
-      'TT...........B.........TT..,TT',
-      'TTT....TT.........R........TTT',
-      'TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT',
+      'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXEEEEEXXXXXXXXXXXXXXXXX',
+      'XXXXXXX...................XXXX.............XXXX.............',
+      'XXXXXXX...................XXXX...............X..............',
+      'XXXXXXX...................XXXX..............................',
+      'XXXXXXX...................XXXX..............................',
+      'XXXXXXX....XXX............XXXX...XXXX.......................',
+      'XXXXXXX....XXX....XXXX...........XXXX.............XXXX......',
+      'XXXXXXX...XXXXX...XXXX.XXX........................XXXX......',
+      'X.........XXXXX...................................XXXX......',
+      'X......XXXXXXXX...................................XXXX..XXXX',
+      'X......XXXX.............................XXXXX.....XXXX..XXXX',
+      'X.......................................XXXXX.....XXXX..XXXX',
+      'X.......................................XXXXX...........XXXX',
+      'X.......................................XXXXX...............',
+      'X...........................................................',
+      'X................XXXXXX................................XXXXX',
+      'X................XXXXXX.X..............................XXXXX',
+      'X......................................................XXXXX',
+      'X........................................XX............XXXXX',
+      'XXXXXX.................................................XXXXX',
+      'XXXXXX.XXXXXXXX....................................XXXXXXXXX',
+      'XXXXXX.XXXXXXXX..XX............................XXX.XXXXXXXXX',
+      'XXXXXX.XXXXXXXX..................XX............XXX.XXXXXXXXX',
+      'XXXXXXXXXXXXXXX.............P.........XXXXXXXX.XXX.XXXXXXXXX',
+      'XXXXXXXXXXXXXXX.......................XXXXXXXX..XX.XXXXXXXXX',
+      'XXXXXXXXX.............................XXXXXXXX..XX.XXXXXXXXX',
     ],
   },
   village: {
     id: 'village', name: 'Заброшенная деревня', indoor: false, spawns: [], respawn: 'none',
-    backdrop: ['village_ruined', 'village_restored'],
+    backdrop: ['village/village_ruined', 'village/village_restored'],
     // Сетка под фон assets/village/*.jpg (1280x960), генератор: tools/village_map.py.
     map: [
       'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX',

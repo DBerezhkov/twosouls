@@ -43,7 +43,6 @@ const RADIUS = 8;
 /** Картинки Димы (client/public/assets). Мусор и стройматериалы хранятся в 2x, рисуются в половину. */
 const TRASH_IMG = ['trash_tent_rag', 'trash_stone_ruin', 'trash_crate_sack', 'trash_overgrown_heap', 'trash_fence_wheel'];
 const MATERIAL_IMG = ['material_planks', 'material_logs', 'material_stones', 'material_planks_rope', 'material_stakes_stones'];
-const BACKDROPS = ['village_ruined', 'village_restored'];
 
 const OBJ_ART: Partial<Record<MapObj['kind'], (o: MapObj) => ObjArt>> = {
   trash: o => (`trash${o.variant}` as ObjArt),
@@ -91,7 +90,10 @@ export class GameScene extends Phaser.Scene {
 
   preload() {
     for (const k of [...TRASH_IMG, ...MATERIAL_IMG]) this.load.image(k, `assets/props/${k}.png`);
-    for (const k of BACKDROPS) this.load.image(k, `assets/village/${k}.jpg`);
+    for (const l of Object.values(LOCATIONS)) {
+      for (const k of l.backdrop ?? []) if (!this.textures.exists(k)) this.load.image(k, `assets/${k}.jpg`);
+      for (const f of l.foliage ?? []) this.load.image(f.key, `assets/${f.key}.png`);
+    }
   }
 
   create() {
@@ -163,6 +165,13 @@ export class GameScene extends Phaser.Scene {
     if (backdrop) { // нарисованный фон: деревья, забор, дом уже на картинке
       this.backdrop = add(this.add.image(0, 0, backdrop[0]).setOrigin(0, 0).setDisplaySize(m.w * TILE, m.h * TILE).setDepth(-10000));
     } else add(this.add.image(0, 0, this.groundTexture(loc)).setOrigin(0, 0).setDepth(-10000));
+    // листва чуть качается: сдвиг на 1-2 px и поворот на доли градуса вокруг низа кроны
+    for (const f of LOCATIONS[loc].foliage ?? []) {
+      const img = add(this.add.image(f.x, f.y, f.key).setOrigin(0, 0).setDepth(-9990));
+      img.setOrigin(0.5, 1).setPosition(f.x + img.width / 2, f.y + img.height);
+      const dur = 2600 + Math.random() * 1800;
+      this.tweens.add({ targets: img, x: img.x + 1.6, y: img.y - 0.6, angle: 0.35, duration: dur, yoyo: true, repeat: -1, ease: 'Sine.inOut', delay: Math.random() * dur });
+    }
 
     // декорации по тайлам
     const raw = LOCATIONS[loc].map;
