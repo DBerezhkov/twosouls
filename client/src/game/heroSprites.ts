@@ -3,7 +3,9 @@ import type { ClassId, Gender, SlotId } from '../../../shared/config.ts';
 import { HERO_SHEETS } from './heroes.gen.ts';
 
 /** Размер героя в мире: кадр рисуется в этом масштабе (герой примерно 45 px ростом). */
-export const HERO_SCALE = 0.46;
+export const HERO_SCALE = 0.92;
+/** Во сколько раз герой больше исходного размера 0.46: под него масштабируем позы, нарисованные кодом. */
+export const HERO_K = HERO_SCALE / 0.46;
 
 /** Кадры в строке атласа. */
 export const F = { idle: 0, step1: 1, step2: 2, swing: 3, thrust: 4, guard: 5, bash: 6 } as const;

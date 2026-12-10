@@ -7,7 +7,7 @@ import {
 } from '../../../shared/maps.ts';
 import type { Fx, MonsterPub, PlayerPub } from '../../../shared/types.ts';
 import { drawFisherman, drawGroundTile, drawMonster, drawObject, drawSleeper, OBJ_SIZE, type ObjArt } from './art.ts';
-import { F, HERO_SCALE, heroFrame, heroKey, heroTier, heroUrl, sheetOf } from './heroSprites.ts';
+import { F, HERO_K, HERO_SCALE, heroFrame, heroKey, heroTier, heroUrl, sheetOf } from './heroSprites.ts';
 import { GfxPainter } from './painter.ts';
 import { S } from './state.ts';
 import { sfx } from './sound.ts';
@@ -643,35 +643,35 @@ export class GameScene extends Phaser.Scene {
     if (pl.pose === 'sleep') { // одеяло кодом, сверху голова героя на подушке
       const inBed = this.loc === 'house';
       drawSleeper(v.p, t, inBed);
-      g.setPosition(v.x, v.y + (inBed ? 40 : 10)).setDepth(v.y + 40);
+      g.setPosition(v.x, v.y + (inBed ? 40 : 10)).setScale(HERO_K).setDepth(v.y + 40);
       spr.setFrame(frame(0, F.idle)).setCrop(0, 0, sh.w, sh.h - sh.foot - 62);
-      spr.setPosition(v.x, v.y + (inBed ? 40 : 10) - 42 + 80 * HERO_SCALE).setDepth(v.y + 41); // голова там, где была подушка
-      v.label?.setPosition(v.x, v.y - 30).setDepth(1e6).setText(`${pl.name} 💤`).setAlpha(0.8);
+      spr.setPosition(v.x, v.y + (inBed ? 40 : 10) - 42 * HERO_K + 80 * HERO_SCALE).setDepth(v.y + 41); // голова там, где была подушка
+      v.label?.setPosition(v.x, v.y - 30 * HERO_K).setDepth(1e6).setText(`${pl.name} 💤`).setAlpha(0.8);
       return;
     }
 
-    v.extra.fillStyle(0x000000, 0.28).fillEllipse(v.x, v.y, 26, 9).setDepth(-8000); // тень
+    v.extra.fillStyle(0x000000, 0.28).fillEllipse(v.x, v.y, 26 * HERO_K, 9 * HERO_K).setDepth(-8000); // тень
     const atk = (now - v.attackAt) / 360;
     if (pl.pose === 'fish') {
       const fd = v.dir === 1 ? 1 : 2; // удочка в сторону взгляда
       spr.setFrame(frame(fd, F.idle));
       g.lineStyle(1.5, 0x8a5a2b).lineBetween(8, -20, 30, -44);
       g.lineStyle(0.7, 0xeeeeee, 0.8).lineBetween(30, -44, 40, -10);
-      g.setScale(fd === 1 ? -1 : 1, 1).setDepth(v.y + 1);
+      g.setScale((fd === 1 ? -1 : 1) * HERO_K, HERO_K).setDepth(v.y + 1);
     } else if (pl.pose === 'sit') { // стойка без ног и чуть ниже: сидит
       spr.setFrame(frame(0, F.idle)).setCrop(0, 0, sh.w, sh.h - sh.foot - 22);
-      spr.setY(v.y + 22 * HERO_SCALE - 4);
+      spr.setY(v.y + 22 * HERO_SCALE - 4 * HERO_K);
     } else if (atk >= 0 && atk <= 1) { // удар: замах и выпад (у щита - блок и толчок)
       const [a, b] = v.atkKind === 'bash' ? [F.guard, F.bash] : [F.swing, F.thrust];
       spr.setFrame(frame(v.dir, atk < 0.45 ? a : b));
     } else if (v.moving && pl.pose !== 'downed') {
       spr.setFrame(frame(v.dir, [F.step1, F.idle, F.step2, F.idle][Math.floor(t * 7) % 4]));
     } else spr.setFrame(frame(pl.pose === 'downed' ? 0 : v.dir, F.idle));
-    if (pl.pose === 'downed') { spr.setRotation(-Math.PI / 2).setAlpha(0.75).setPosition(v.x - 14, v.y - 4); }
+    if (pl.pose === 'downed') { spr.setRotation(-Math.PI / 2).setAlpha(0.75).setPosition(v.x - 14 * HERO_K, v.y - 4 * HERO_K); }
     if (now - v.flashAt < 160) spr.setAlpha(0.45);
     if (pl.status === 'reconnecting') spr.setAlpha(0.5);
     const label = pl.status === 'reconnecting' ? `${pl.name} (нет связи)` : pl.pose === 'downed' ? `${pl.name} - без сознания` : pl.name;
-    v.label?.setPosition(v.x, v.y - 46).setDepth(1e6).setText(label).setAlpha(1).setColor(pl.slot === S.slot ? '#fff6c0' : '#ffffff');
+    v.label?.setPosition(v.x, v.y - 46 * HERO_K).setDepth(1e6).setText(label).setAlpha(1).setColor(pl.slot === S.slot ? '#fff6c0' : '#ffffff');
     // поплавок
     if (pl.pose === 'fish' && pl.fishSpot && (pl.fishPhase === 'wait' || pl.fishPhase === 'bite')) {
       const o = this.map.objects.find(o => o.id === pl.fishSpot);
