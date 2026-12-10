@@ -159,9 +159,10 @@ async function main() {
   check(A.world!.quest?.id === 'prologue' && A.world!.quest.step === 0, 'пролог, шаг 0');
 
   console.log('Пролог');
-  await A.use('sign');
-  await waitFor(() => A.world!.quest!.step === 1, 2000, 'указатель');
-  check(true, 'указатель осмотрен');
+  check(A.loc === 'edge' && B.loc === 'edge', 'герои появились на лесной опушке');
+  await A.travel('village'); await B.travel('village');
+  await waitFor(() => A.world!.quest!.step === 1, 2000, 'пришли в деревню');
+  check(true, 'с опушки тропа привела в деревню');
   const v = getMap('village');
   const trash = v.objects.filter(o => o.tag === 'trash');
   // одновременный сбор одного и того же объекта: счётчик +1, не +2
@@ -181,10 +182,7 @@ async function main() {
   await A.use('bed0').catch(() => 0); // не в доме - объекта нет, просто проверим, что ничего не сломалось
   await A.use('house');
   await waitFor(() => A.world!.objState.house === 'repaired', 2000, 'дом');
-  check(A.world!.quest!.step === 5, 'дом починен');
-  await B.use('gate');
-  await waitFor(() => A.world!.quest!.step === 6, 2000, 'калитка');
-  check(true, 'калитка починена');
+  check(A.world!.quest!.step === 5 && A.world!.objState.gate === 'repaired', 'дом построен, деревня восстановлена целиком');
   await A.use('house');
   await waitFor(() => A.loc === 'house', 2000, 'A в доме');
   await B.use('house');
@@ -193,7 +191,7 @@ async function main() {
   check(!A.me!.equipment.length, 'рыцарь не открывает сундук волшебника');
   await A.use('chestKnight');
   await waitFor(() => A.me!.equipment.length === 3, 2000, 'снаряжение рыцаря');
-  check(A.world!.quest!.step === 7, 'рыцарь получил меч, щит, доспех');
+  check(A.world!.quest!.step === 6, 'рыцарь получил меч, щит, доспех');
   await B.use('chestMage');
   await waitFor(() => B.me!.equipment.length === 2, 2000, 'снаряжение мага');
   check(true, 'волшебник получил посох и мантию');

@@ -1,7 +1,7 @@
 // Контент мира: карты, объекты, задания. Логика движка сюда не лезет.
 import type { MonsterKind } from './config.ts';
 
-export type LocId = 'village' | 'house' | 'forest' | 'lake';
+export type LocId = 'edge' | 'village' | 'house' | 'forest' | 'lake';
 
 /*
  Легенда карт:
@@ -28,36 +28,66 @@ export interface LocationDef {
   /** daily: обновляется после сна. untilFreed: обновляется после сна, пока не освобождена. */
   respawn: 'none' | 'daily' | 'untilFreed';
   freedFlag?: string;
+  /** Нарисованный фон вместо тайлов: [до восстановления, после]. Карта тогда только задаёт проходимость. */
+  backdrop?: [string, string];
 }
 
 export const LOCATIONS: Record<LocId, LocationDef> = {
+  edge: {
+    id: 'edge', name: 'Лесная опушка', indoor: false, spawns: [], respawn: 'none',
+    map: [
+      'TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT',
+      'TTTT..,...TTTTT.....TTT...,TTT',
+      'TT.....B.....TT..,......R...TT',
+      'T...R.....,..........TT.....TT',
+      'T.......TT........B..TT.,....T',
+      'TT..,...TT...,..............TT',
+      'T.....................,....::E',
+      'T..P:::::::::::::::::::::::::E',
+      'T.......,.....::.....B.....::E',
+      'TT...B.............,.....R...T',
+      'T.......R...TT...............T',
+      'T..,........TT.....,...TT....T',
+      'TT...........B.........TT..,TT',
+      'TTT....TT.........R........TTT',
+      'TTTTTTTTTTTTTTTTTTTTTTTTTTTTTT',
+    ],
+  },
   village: {
     id: 'village', name: 'Заброшенная деревня', indoor: false, spawns: [], respawn: 'none',
+    backdrop: ['village_ruined', 'village_restored'],
+    // Сетка под фон assets/village/*.jpg (1280x960), генератор: tools/village_map.py.
     map: [
-      'TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT',
-      'TT.,....TTT....,....TTT.....,...TT',
-      'T..FFFFFFFFFFFFFFFFFFFFFFFFFFFF..T',
-      'T..F,.....t...................F..T',
-      'T..F...m....#######....t......F.,T',
-      'T..F........#######...........F..T',
-      'T..F...t....###D###.......m...F..T',
-      'T..F...........o..............F..T',
-      'T..F..m.......t..........t..m.F..T',
-      'T..F......................B...F..T',
-      'T..F...t.......C..........m...F..T',
-      'T..F................t.........F..T',
-      'T..F..m...t........S....t.....F..T',
-      'T..F.................P........F..T',
-      'T..F...R..........:.......t...F..T',
-      'T..F..........m...:...m.......F..T',
-      'T..F...t..........:.......R...F..T',
-      'T..F....t.........:...........F..T',
-      'T..FFFFFFFFFFFFFFFgFFFFFFFFFFFF..T',
-      'T.......,.........:..........,...T',
-      'TT................A.............TT',
-      'TTT...............:............TTT',
-      'TTTTTTTTTTTTTTTEEEEETTTTTTTTTTTTTT',
-      'TTTTTTTTTTTTTTTEEEEETTTTTTTTTTTTTT',
+      'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX',
+      'XXXXX#############......XXXXXXXXXXXXXXXX',
+      'XXXXX#############......XXXXXXXX...XXXXX',
+      'XXXXX#############......XXXXXXXX...XXXXX',
+      'XXXXX#############......XXXXXXXX.XXXXXXX',
+      'XXXXX#############..X...XXXXXXX..XXXXXXX',
+      'XXXXX#############..X...XXXXXXX..XXXXXXX',
+      'XX.XX#############....t...XXXXX......XXX',
+      'XXXXX#############XX........X........XXX',
+      'XX.XX#########D###......t...............',
+      'XX............o..S...........m..........',
+      'X.....X.t...............................',
+      'X.....................XXX..........m....',
+      'XX.........t...XX.XCXXXXX...X.........X.',
+      'XX..X..........XX.XXXX..................',
+      'X.XXXXXXXXXX......XXX.............t.....',
+      'X.XXXXXXXXXX.t....XXX.....m....t........',
+      'X.XXXXXXXXXX........................XXXX',
+      'X.XXXXXXXXXX.......P..t........XXX..XXXX',
+      'XXXXXXXXXXXX...................XXX..XXXX',
+      'XXXX........m...X.......X..t........XXXX',
+      'XXXXXX..........X.......X...m......XXXXX',
+      'XXXXXXXXXXX..t..X.......X......XXXXXXXXX',
+      'XXXXXXXXXXXXXXXXX.......XXXXXXXXXXXXXXXX',
+      'XXXXXXXXXXXXXXXXX:::::::XXXXXXXXXXXXXXXX',
+      'XXXXXXXXXXXXXXXXX:::::::XXXXXXXXXXXXXXXX',
+      'XXXXXXXXXXXXXXXXX...A...XXXXXXXXXXXXXXXX',
+      'XXXXXXXXXXXXXXXXX:::::::XXXXXXXXXXXXXXXX',
+      'XXXXXXXXXXXXXXXXXEEEEEEEXXXXXXXXXXXXXXXX',
+      'XXXXXXXXXXXXXXXXXEEEEEEEXXXXXXXXXXXXXXXX',
     ],
   },
   house: {
@@ -186,14 +216,13 @@ export const QUESTS: QuestDef[] = [
     id: 'prologue',
     title: 'Пролог. Новый дом',
     intro: 'Двое путников долго шли по пустым дорогам. Города опустели, в лесах бродят звери, а старые тропы заросли. ' +
-      'Под вечер они вышли к заброшенной деревушке за покосившимся забором. Здесь тихо и спокойно. Может, это и есть их новый дом?',
+      'Под вечер лесная тропа вывела их на опушку. За деревьями виднеются крыши заброшенной деревушки. Может, там и будет их новый дом?',
     steps: [
-      { type: 'interact', target: 'sign', text: 'Осмотрите деревню: подойдите к старому указателю' },
-      { type: 'collect', tag: 'trash', text: 'Соберите мусор во дворе' },
+      { type: 'visit', loc: 'village', text: 'Пройдите по лесной тропе к деревне' },
+      { type: 'collect', tag: 'trash', text: 'Соберите мусор в деревне' },
       { type: 'interact', target: 'campfire', text: 'Разожгите костёр и сожгите мусор' },
-      { type: 'collect', tag: 'material', text: 'Соберите доски, брёвна и камни' },
-      { type: 'interact', target: 'house', text: 'Почините дом' },
-      { type: 'interact', target: 'gate', text: 'Почините калитку' },
+      { type: 'collect', tag: 'material', text: 'Соберите стройматериалы: доски, брёвна и камни' },
+      { type: 'interact', target: 'house', text: 'Постройте дом из стройматериалов' },
       { type: 'chest', text: 'Зайдите в дом и откройте свой сундук' },
       { type: 'sleep', text: 'Лягте спать в своей кровати' },
     ],

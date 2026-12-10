@@ -142,9 +142,9 @@ export class WorldRuntime {
       const bed = m.objects.find(o => o.kind === 'bed' && o.slot === p.slot)!;
       const pt = approachPoint(m, bed, bed.x + TILE, bed.y);
       p.loc = 'house'; p.x = pt.x; p.y = pt.y;
-    } else {
-      const m = getMap('village');
-      p.loc = 'village'; p.x = m.start!.x + (p.slot ? 20 : -20); p.y = m.start!.y;
+    } else { // дома ещё нет: герои приходят из леса на опушку
+      const m = getMap('edge');
+      p.loc = 'edge'; p.x = m.start!.x; p.y = m.start!.y + (p.slot ? 20 : -20);
     }
     p.lastPosAt = Date.now();
   }
@@ -182,13 +182,13 @@ export class WorldRuntime {
       };
     }
     // офлайн: спит дома в своей кровати
-    let loc: LocId = 'village', x = 0, y = 0;
+    let loc: LocId = 'edge', x = 0, y = 0;
     if (this.w.objState.house === 'repaired') {
       const bed = getMap('house').objects.find(o => o.kind === 'bed' && o.slot === slot)!;
       loc = 'house'; x = bed.x; y = bed.y;
     } else {
-      const m = getMap('village');
-      x = m.start!.x + (slot ? 20 : -20); y = m.start!.y;
+      const m = getMap('edge');
+      x = m.start!.x; y = m.start!.y + (slot ? 20 : -20);
     }
     return {
       slot, name: src.name, cls: src.cls, gender: src.gender, level: src.level, hp: st.maxHp, maxHp: st.maxHp,
@@ -315,6 +315,7 @@ export class WorldRuntime {
         }
         if (!(step?.type === 'interact' && step.target === 'house')) return this.toast(p, 'Дом разрушен. ' + (step ? `Сначала: ${step.text.toLowerCase()}` : ''));
         os.house = 'repaired';
+        os.gate = 'repaired'; // деревня восстанавливается целиком: дом, калитка, забор
         this.fx({ type: 'repair', id: 'house' });
         this.questEvent({ type: 'interact', target: 'house' });
         this.sendWorld();
@@ -330,7 +331,7 @@ export class WorldRuntime {
       case 'chestKnight':
       case 'chestMage': {
         const cls = o.kind === 'chestKnight' ? 'knight' : 'mage';
-        if (!this.questAtLeast('prologue', 6)) return notYet();
+        if (!this.questAtLeast('prologue', 5)) return notYet();
         if (os[o.id] === 'opened') return this.toast(p, 'Сундук пуст');
         if (p.cls !== cls) return this.toast(p, `Это сундук ${cls === 'knight' ? 'рыцаря' : 'волшебника'}`);
         os[o.id] = 'opened';
@@ -344,7 +345,7 @@ export class WorldRuntime {
       }
       case 'bed':
         if (o.slot !== slot) return this.toast(p, 'Это кровать напарника');
-        if (!this.questAtLeast('prologue', 7)) return notYet();
+        if (!this.questAtLeast('prologue', 6)) return notYet();
         p.pose = 'sleep'; p.sleepReady = true; p.x = o.x; p.y = o.y; p.moving = false; p.attackTarget = null;
         this.checkSleep();
         return;
@@ -392,6 +393,11 @@ export class WorldRuntime {
     if (p.loc === 'house') {
       const vm = getMap('village');
       this.moveTo(p, 'village', vm.doorPoint!.x, vm.doorPoint!.y + 8);
+      return;
+    }
+    if (p.loc === 'edge') { // с опушки тропа ведёт только в деревню
+      const vm = getMap('village');
+      this.moveTo(p, 'village', vm.arrival.x + (p.slot ? 14 : -14), vm.arrival.y);
       return;
     }
     if (!WORLD_LOCS.includes(loc) || loc === p.loc) return;

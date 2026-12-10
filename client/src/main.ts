@@ -1,5 +1,5 @@
 // Главное меню и лобби (HTML). После старта мира запускается игра.
-import { CLASSES, type ClassId, type Gender } from '../../shared/config.ts';
+import { CLASSES, SOLO_START, type ClassId, type Gender } from '../../shared/config.ts';
 import { drawCharacter } from './game/art.ts';
 import { CanvasPainter } from './game/painter.ts';
 import { call, getName, getToken, hello, setName, setToken, socket, type WorldSummary } from './net.ts';
@@ -153,7 +153,7 @@ function renderLobby(st: LobbyState) {
       <div class="invite">Код приглашения: <b>${st.code}</b>
         <button id="copy">Скопировать ссылку</button></div>
       <p class="sub">${other ? `${esc(other.name)} ${other.online ? 'здесь' : 'не в сети'}${other.cls ? `, выбрал(а): ${CLASSES[other.cls].name}` : ''}${other.ready ? ' ✔ готов(а)' : ''}`
-        : 'Отправьте код или ссылку напарнику. Начать новую игру можно только вдвоём.'}</p>
+        : (SOLO_START ? 'Тестовый режим: можно начать одному, нажмите «Готов!». Или отправьте код напарнику.' : 'Отправьте код или ссылку напарнику. Начать новую игру можно только вдвоём.')}</p>
       <div class="picks"></div>
       <div class="desc"></div>
       <div class="btns">

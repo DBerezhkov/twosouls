@@ -39,6 +39,12 @@ export interface HudApi {
 }
 
 const RADIUS = 8;
+
+/** Картинки Димы (client/public/assets). Мусор и стройматериалы хранятся в 2x, рисуются в половину. */
+const TRASH_IMG = ['trash_tent_rag', 'trash_stone_ruin', 'trash_crate_sack', 'trash_overgrown_heap', 'trash_fence_wheel'];
+const MATERIAL_IMG = ['material_planks', 'material_logs', 'material_stones', 'material_planks_rope', 'material_stakes_stones'];
+const BACKDROPS = ['village_ruined', 'village_restored'];
+
 const OBJ_ART: Partial<Record<MapObj['kind'], (o: MapObj) => ObjArt>> = {
   trash: o => (`trash${o.variant}` as ObjArt),
   material: o => (`material${o.variant}` as ObjArt),
@@ -60,6 +66,7 @@ export class GameScene extends Phaser.Scene {
   private layer: Phaser.GameObjects.GameObject[] = [];
   private objSprites = new Map<string, Phaser.GameObjects.Image>();
   private building?: Phaser.GameObjects.Image;
+  private backdrop?: Phaser.GameObjects.Image;
   private flame?: Phaser.GameObjects.Graphics;
   private fisherman?: { g: Phaser.GameObjects.Graphics; x: number; y: number };
   private views = new Map<string, View>();
@@ -81,6 +88,11 @@ export class GameScene extends Phaser.Scene {
   private pendingEnter: { loc: LocId; x: number; y: number } | null = null;
 
   constructor() { super('game'); }
+
+  preload() {
+    for (const k of [...TRASH_IMG, ...MATERIAL_IMG]) this.load.image(k, `assets/props/${k}.png`);
+    for (const k of BACKDROPS) this.load.image(k, `assets/village/${k}.jpg`);
+  }
 
   create() {
     this.makeTextures();
@@ -137,7 +149,7 @@ export class GameScene extends Phaser.Scene {
     this.objSprites.clear();
     for (const v of this.views.values()) this.destroyView(v);
     this.views.clear();
-    this.building = undefined; this.flame = undefined; this.fisherman = undefined;
+    this.building = undefined; this.backdrop = undefined; this.flame = undefined; this.fisherman = undefined;
     this.loc = loc;
     S.loc = loc;
     this.map = getMap(loc);
@@ -147,12 +159,16 @@ export class GameScene extends Phaser.Scene {
     const m = this.map;
     const add = <T extends Phaser.GameObjects.GameObject>(o: T) => { this.layer.push(o); return o; };
 
-    add(this.add.image(0, 0, this.groundTexture(loc)).setOrigin(0, 0).setDepth(-10000));
+    const backdrop = LOCATIONS[loc].backdrop;
+    if (backdrop) { // нарисованный фон: деревья, забор, дом уже на картинке
+      this.backdrop = add(this.add.image(0, 0, backdrop[0]).setOrigin(0, 0).setDisplaySize(m.w * TILE, m.h * TILE).setDepth(-10000));
+    } else add(this.add.image(0, 0, this.groundTexture(loc)).setOrigin(0, 0).setDepth(-10000));
 
     // декорации по тайлам
     const raw = LOCATIONS[loc].map;
     for (let ty = 0; ty < m.h; ty++) for (let tx = 0; tx < m.w; tx++) {
       const ch = raw[ty][tx];
+      if (backdrop && ch !== 'E') continue;
       const bx = tx * TILE + TILE / 2, by = ty * TILE + TILE;
       if (ch === 'T') {
         const art: ObjArt = (tx * 7 + ty * 3) % 4 === 0 ? 'tree2' : 'tree';
@@ -170,7 +186,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     // здание
-    if (m.building) {
+    if (m.building && !backdrop) {
       const b = m.building;
       const cx = (b.x + b.w / 2) * TILE, base = (b.y + b.h) * TILE;
       const art: ObjArt = loc === 'village' ? 'houseBroken' : 'hut';
@@ -178,6 +194,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     // объекты
+    const nth: Record<string, number> = {};
     for (const o of m.objects) {
       if (o.kind === 'fisherman') {
         const g = add(this.add.graphics());
@@ -190,6 +207,20 @@ export class GameScene extends Phaser.Scene {
         g.setData('spot', o.id);
         g.lineStyle(1.5, 0xffffff, 0.5).strokeEllipse(o.x + d.x, o.y + d.y, 18, 8);
         this.objSprites.set(o.id, g as unknown as Phaser.GameObjects.Image);
+        continue;
+      }
+      if (o.kind === 'trash' || o.kind === 'material') {
+        const i = nth[o.kind] = (nth[o.kind] ?? -1) + 1;
+        const key = (o.kind === 'trash' ? TRASH_IMG : MATERIAL_IMG)[i % 5];
+        const by = o.y + TILE / 2;
+        const img = add(this.add.image(o.x, by, key).setOrigin(0.5, 0.92).setScale(0.5).setDepth(by));
+        this.objSprites.set(o.id, img);
+        continue;
+      }
+      if (o.kind === 'campfire' && backdrop) { // костёр нарисован на фоне, рисуем только огонь
+        const by = o.y + TILE / 2;
+        this.flame = add(this.add.graphics().setDepth(by + 1));
+        this.flame.setData('x', o.x + 14); this.flame.setData('y', o.y + 12);
         continue;
       }
       const artFn = OBJ_ART[o.kind];
@@ -259,6 +290,8 @@ export class GameScene extends Phaser.Scene {
       if (o.kind === 'chestKnight' || o.kind === 'chestMage') img.setTexture(os[id] === 'opened' ? 'chestOpen' : o.kind);
       if (o.kind === 'fishSpot') img.setVisible(!!S.world?.flags.fishing);
     }
+    const bd = LOCATIONS[this.loc].backdrop;
+    if (this.backdrop && bd) this.backdrop.setTexture(os.house === 'repaired' ? bd[1] : bd[0]).setDisplaySize(this.map.w * TILE, this.map.h * TILE);
     if (this.building && this.loc === 'village') this.building.setTexture(os.house === 'repaired' ? 'houseFixed' : 'houseBroken');
     const fixed = os.gate === 'repaired';
     for (const o of this.layer) {
@@ -325,6 +358,7 @@ export class GameScene extends Phaser.Scene {
       if (o.kind === 'fishSpot' && !S.world?.flags.fishing) continue;
       let cx = o.x, cy = o.y, rx = 20, ry = 22;
       if (o.kind === 'fisherman') { cy = o.y - 8; ry = 26; }
+      if (o.kind === 'trash' || o.kind === 'material') { cy = o.y - 4; rx = 36; ry = 28; }
       if (o.kind === 'bed') { cy = o.y + 10; ry = 30; }
       if (o.kind === 'fishSpot') { const d = this.waterOffset(o); cx = o.x + d.x / 2; cy = o.y + d.y / 2; rx = 30; ry = 30; }
       const dx = Math.abs(wx - cx), dy = Math.abs(wy - cy);
@@ -486,7 +520,7 @@ export class GameScene extends Phaser.Scene {
       this.exitLatch = true;
       this.path = []; this.pending = null;
       socketEmit('pos', { x: this.me.x, y: this.me.y, dir: this.me.dir, moving: false });
-      if (this.loc === 'house') socketEmit('travel', { loc: 'village' });
+      if (this.loc === 'house' || this.loc === 'edge') socketEmit('travel', { loc: 'village' });
       else {
         this.hud.openWorldMap(
           loc => socketEmit('travel', { loc }),

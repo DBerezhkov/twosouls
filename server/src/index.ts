@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import fs from 'node:fs';
 import { Server, type Socket } from 'socket.io';
-import type { ClassId, Gender } from '../../shared/config.ts';
+import { SOLO_START, type ClassId, type Gender } from '../../shared/config.ts';
 import type { WorldFile } from '../../shared/types.ts';
 import { findByCode, getWorld, newCode, newId, worldsOf, writeWorld } from './store.ts';
 import { initialSave, WorldRuntime } from './world.ts';
@@ -151,7 +151,8 @@ io.on('connection', (socket) => {
     if (!me.cls) return;
     me.ready = !!d?.ready;
     const ms = wf.meta.members;
-    if (ms.length === 2 && ms.every(m => m.ready && m.cls && m.gender) && ms[0].cls !== ms[1].cls) {
+    const pairOk = ms.length === 2 && ms[0].cls !== ms[1].cls;
+    if ((pairOk || (SOLO_START && ms.length === 1)) && ms.every(m => m.ready && m.cls && m.gender)) {
       wf.meta.started = true;
       wf.save = initialSave(ms.map(m => ({ slot: m.slot, name: m.name, cls: m.cls!, gender: m.gender! })));
       writeWorld(wf);
