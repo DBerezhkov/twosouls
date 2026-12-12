@@ -1,5 +1,5 @@
 // Дымовой тест без браузера: вся отрисовка выполняется без исключений, все объекты достижимы.
-import { drawFisherman, drawGroundTile, drawMonster, drawObject, drawSleeper, OBJ_SIZE, type ObjArt } from '../client/src/game/art.ts';
+import { drawFisherman, drawGroundTile, drawObject, drawSleeper, OBJ_SIZE, type ObjArt } from '../client/src/game/art.ts';
 import type { Painter } from '../client/src/game/painter.ts';
 import { LOCATIONS, type LocId } from '../shared/content.ts';
 import { approachPoint, findPath, getMap } from '../shared/maps.ts';
@@ -11,7 +11,6 @@ const P: Painter = {
   poly: pts => chk(...pts), line: (a, b, c, d, w) => chk(a, b, c, d, w),
 };
 for (const inBed of [false, true]) drawSleeper(P, 1, inBed);
-for (const k of ['rat', 'deer', 'toad', 'slime'] as const) for (const d of [false, true]) drawMonster(P, k, 2, true, d);
 drawFisherman(P, 1);
 for (const a of Object.keys(OBJ_SIZE) as ObjArt[]) drawObject(P, a);
 let unreachable = 0;

@@ -1,72 +1,8 @@
 // Временная графика, нарисованная кодом. Заменяется на спрайты без изменения логики:
-// сцена знает только функции drawMonster / drawObject (герои уже спрайтами, см. heroSprites.ts).
-import type { MonsterKind } from '../../../shared/config.ts';
+// сцена знает только функцию drawObject (герои и монстры уже спрайтами, см. heroSprites.ts и monsters.gen.ts).
 import { hash, type Painter } from './painter.ts';
 
 const SKIN = 0xf2c9a0, GOLD = 0xe0b84a, STEEL_L = 0xe3e9ee, WOOD = 0x8a5a2b;
-
-/** Монстры. Точка (0,0) - под ногами. Смотрят вправо, влево - зеркально. */
-export function drawMonster(p: Painter, kind: MonsterKind, t: number, moving: boolean, dead: boolean) {
-  const ph = t * 12;
-  if (dead) { drawDead(p, kind); return; }
-  switch (kind) {
-    case 'rat': {
-      const b = moving ? Math.abs(Math.sin(ph)) * 2 : 0;
-      p.ellipse(0, 0, 22, 6, 0x000000, 0.25);
-      p.line(-9, -5, -17, -3 + Math.sin(ph) * 2, 2, 0xd99a9a);
-      p.ellipse(-1, -6 - b, 20, 11, 0x7d7470);
-      p.ellipse(-1, -8 - b, 14, 6, 0x958b86);
-      p.circle(9, -7 - b, 5, 0x857b77);
-      p.circle(7, -12 - b, 2.5, 0xd99a9a);
-      p.circle(12, -6 - b, 1.5, 0xff3030);
-      p.circle(14, -6 - b, 1.2, 0x332222);
-      if (moving) { p.rect(-6, -2, 2, 2, 0x5b5350); p.rect(4, -2, 2, 2, 0x5b5350); }
-      break;
-    }
-    case 'deer': {
-      const l = moving ? Math.sin(ph * 0.8) * 4 : 0;
-      p.ellipse(0, 0, 30, 8, 0x000000, 0.25);
-      for (const [x, s] of [[-8, 1], [-5, -1], [6, 1], [9, -1]]) p.line(x, -10, x + l * s, 0, 2.5, 0x6e4a26);
-      p.ellipse(0, -14, 26, 12, 0xa8733c);
-      p.ellipse(0, -11, 18, 5, 0xe0c6a0);
-      p.rect(-14, -18, 4, 4, 0xffffff);
-      p.poly([8, -18, 13, -28, 17, -26, 13, -14], 0xa8733c);
-      p.ellipse(17, -29, 10, 7, 0xa8733c);
-      p.circle(21, -28, 1.5, 0x221510);
-      p.circle(18, -30, 1.4, 0x221510);
-      p.line(15, -32, 12, -40, 1.5, 0xd8c8a0); p.line(13, -37, 9, -40, 1.5, 0xd8c8a0);
-      p.line(17, -32, 19, -41, 1.5, 0xd8c8a0); p.line(18, -38, 22, -41, 1.5, 0xd8c8a0);
-      break;
-    }
-    case 'toad': {
-      const hop = moving ? Math.abs(Math.sin(ph * 0.6)) * 5 : 0;
-      p.ellipse(0, 0, 24, 7, 0x000000, 0.25);
-      p.ellipse(0, -8 - hop, 24, 15, 0x4f8a2e);
-      p.ellipse(1, -6 - hop, 16, 8, 0xb9c96a);
-      p.circle(5, -15 - hop, 4.5, 0x4f8a2e); p.circle(-3, -15 - hop, 4.5, 0x4f8a2e);
-      p.circle(6, -16 - hop, 2.6, 0xffe14a); p.circle(-2, -16 - hop, 2.6, 0xffe14a);
-      p.rect(6, -17 - hop, 1.5, 3, 0x111111); p.rect(-2, -17 - hop, 1.5, 3, 0x111111);
-      p.circle(-6, -11 - hop, 1.5, 0x2f5a1a); p.circle(-9, -7 - hop, 1.5, 0x2f5a1a);
-      p.rect(2, -5 - hop, 8, 1.5, 0x2f3a1a);
-      break;
-    }
-    case 'slime': {
-      const sq = Math.sin(t * (moving ? 8 : 3)) * 2;
-      p.ellipse(0, 0, 26, 7, 0x000000, 0.2);
-      p.ellipse(0, -9, 26 + sq, 18 - sq, 0x3fa7d6, 0.85);
-      p.ellipse(0, -6, 20 + sq, 8, 0x2a7fb0, 0.6);
-      p.ellipse(-5, -14, 7, 4, 0xffffff, 0.6);
-      p.circle(4, -11, 2, 0x0b2a40); p.circle(9, -11, 2, 0x0b2a40);
-      break;
-    }
-  }
-}
-
-function drawDead(p: Painter, kind: MonsterKind) {
-  const c = { rat: 0x6d6460, deer: 0x8a5e32, toad: 0x3f6a26, slime: 0x2f7fa6 }[kind];
-  p.ellipse(0, -3, kind === 'deer' ? 30 : 22, 8, c, 0.8);
-  p.line(-4, -6, 2, -2, 1.5, 0x222222); p.line(2, -6, -4, -2, 1.5, 0x222222);
-}
 
 export function drawFisherman(p: Painter, t: number) {
   p.ellipse(0, 0, 24, 8, 0x000000, 0.28);

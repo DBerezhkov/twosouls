@@ -106,7 +106,7 @@ class Bot {
   async clearLoc(partner?: Bot) {
     const t0 = Date.now();
     while (Date.now() - t0 < 120000) {
-      const mons = (this.snap?.monsters ?? []).filter(m => !m.dead && ['rat', 'toad', 'slime'].includes(m.kind));
+      const mons = (this.snap?.monsters ?? []).filter(m => !m.dead && ['rat', 'slime', 'crab', 'goblin'].includes(m.kind));
       if (!mons.length && this.world?.monstersLeft[this.loc] === 0) return;
       const mine = this.snap?.players.find(p => p.slot === this.slot);
       if (mine?.pose === 'downed') { partner?.emit('revive', { slot: this.slot }); this.emit('goHome'); return; }
@@ -216,7 +216,7 @@ async function main() {
   await A.travel('forest'); await B.travel('forest');
   await waitFor(() => A.world!.quest!.step === 1, 2000, 'шаг зачистки');
   await waitFor(() => A.snap?.monsters.length, 2000, 'монстры');
-  check(A.snap!.monsters.filter(m => m.kind === 'rat').length === 9, 'на поляне 9 крыс');
+  check(A.snap!.monsters.filter(m => m.kind === 'rat').length === 10, 'на поляне 10 крыс');
   await Promise.all([A.clearLoc(B), B.clearLoc(A)]);
   await waitFor(() => A.world!.quest!.step === 2, 5000, 'поляна очищена');
   check(true, 'поляна очищена от крыс');
@@ -259,7 +259,7 @@ async function main() {
   await A.use('bed0'); await B.use('bed1');
   await waitFor(() => A.world!.day === 3, 3000, 'день 3');
   check(A.world!.quest?.id === 'lake' && A.world!.flags.unlock_lake, 'лес пройден, озеро открыто');
-  check(A.world!.monstersLeft.forest === 9, 'крысы в лесу вернулись после сна');
+  check(A.world!.monstersLeft.forest === 10, 'крысы в лесу вернулись после сна');
 
   console.log('Озеро');
   await A.travel('village'); await B.travel('village');

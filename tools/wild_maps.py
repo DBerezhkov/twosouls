@@ -1,6 +1,6 @@
-# Лесная поляна и Тихое озеро из картинок Димы (assets/source/forest/forest.png, assets/source/lake/lake.png):
-#   фоны client/public/assets/forest/forest.jpg и client/public/assets/lake/lake.jpg (1792x896 = 56x28 клеток по 32 px)
-#   и ASCII-карты проходимости, которые скрипт вписывает в shared/content.ts (map: [...] у forest и lake).
+# Лесная поляна, Тихое озеро и Пещера из картинок Димы (assets/source/<место>/<место>.png):
+#   фоны client/public/assets/<место>/<место>.jpg (1792x896 = 56x28 клеток по 32 px)
+#   и ASCII-карты проходимости, которые скрипт вписывает в shared/content.ts (map: [...] у forest, lake, cave).
 # Вода ('~') находится по цвету, препятствия размечены руками по сетке клеток.
 # Запуск: python3 tools/wild_maps.py [--preview папка] - с --preview кладёт картинки с сеткой для проверки.
 import re, sys
@@ -116,6 +116,34 @@ def lake(img):
     return g
 
 
+def cave():
+    g = [['X'] * W for _ in range(H)]                # стены, вырезаем пол
+    box(g, 7, 9, 50, 24, '.'); box(g, 15, 6, 21, 8, '.'); box(g, 45, 2, 50, 8, '.')
+    box(g, 0, 9, 7, 21)                            # левая стена и вход в шахту
+    box(g, 7, 15, 8, 19); box(g, 9, 16, 12, 18)    # ящик, камень с киркой
+    box(g, 11, 14, 14, 15)                         # камни
+    box(g, 13, 4, 16, 8)                           # кристалл слева
+    box(g, 19, 10, 22, 12); box(g, 22, 0, 29, 12)  # большая колонна в центре
+    box(g, 28, 0, 41, 9)                           # подземное озерцо с водопадом
+    box(g, 28, 10, 31, 13)                         # сталагмит у озерца
+    box(g, 40, 0, 44, 10); box(g, 46, 8, 47, 10)   # колонна справа, факел
+    box(g, 51, 0, 55, 14); box(g, 47, 15, 55, 27)  # правая стена, кристалл
+    box(g, 45, 17, 46, 19); box(g, 45, 21, 46, 23)  # камни и грибы справа
+    box(g, 37, 12, 42, 15)                         # камни посередине справа
+    box(g, 31, 15, 34, 17)                         # камень
+    box(g, 28, 20, 30, 24)                         # сталагмиты
+    box(g, 36, 22, 37, 22)                         # камешек
+    box(g, 17, 20, 19, 21)                         # камень
+    box(g, 21, 20, 27, 23); box(g, 25, 17, 26, 19)  # сталагмиты в центре
+    box(g, 0, 22, 9, 27); box(g, 9, 23, 13, 27)    # камни слева снизу
+    box(g, 13, 25, 27, 27)                         # камни снизу
+    box(g, 37, 24, 42, 27); box(g, 33, 25, 55, 27)  # камни справа снизу
+    box(g, 0, 27, 55, 27)
+    for x in range(46, 50): g[2][x] = 'E'          # туннель справа наверху, на карту мира
+    g[5][48] = 'A'
+    return g
+
+
 def seal(g):
     """Закрыть проходимые клетки, до которых не дойти от входа A (щели между деревьями и камнями)."""
     walk = lambda c: c in '.EAfq'
@@ -153,7 +181,7 @@ if __name__ == '__main__':
     content = ROOT / 'shared' / 'content.ts'
     src = content.read_text()
     out = sys.argv[sys.argv.index('--preview') + 1] if '--preview' in sys.argv else None
-    for loc, fn in (('forest', forest), ('lake', lake)):
+    for loc, fn in (('forest', forest), ('lake', lake), ('cave', cave)):
         img = Image.open(ROOT / 'assets' / 'source' / loc / f'{loc}.png').convert('RGB').resize((W * T, H * T), Image.LANCZOS)
         dst = ROOT / 'client' / 'public' / 'assets' / loc / f'{loc}.jpg'
         dst.parent.mkdir(parents=True, exist_ok=True)

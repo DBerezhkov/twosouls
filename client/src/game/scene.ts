@@ -1,12 +1,13 @@
 // Игровая сцена: карта, персонажи, монстры, управление, эффекты.
 import Phaser from 'phaser';
-import { ABILITIES, CLASSES, TILE, type MonsterKind } from '../../../shared/config.ts';
+import { ABILITIES, CLASSES, TILE } from '../../../shared/config.ts';
 import { LOCATIONS, type LocId } from '../../../shared/content.ts';
 import {
   approachPoint, findPath, getMap, isExitPx, moveWithCollision, type MapObj, type ParsedMap,
 } from '../../../shared/maps.ts';
 import type { Fx, MonsterPub, PlayerPub } from '../../../shared/types.ts';
-import { drawFisherman, drawGroundTile, drawMonster, drawObject, drawSleeper, OBJ_SIZE, type ObjArt } from './art.ts';
+import { drawFisherman, drawGroundTile, drawObject, drawSleeper, OBJ_SIZE, type ObjArt } from './art.ts';
+import { MONSTER_SHEETS } from './monsters.gen.ts';
 import { F, HERO_K, HERO_SCALE, heroFrame, heroKey, heroTier, heroUrl, sheetOf } from './heroSprites.ts';
 import { HOUSE } from './house.gen.ts';
 import { GfxPainter } from './painter.ts';
@@ -100,6 +101,7 @@ export class GameScene extends Phaser.Scene {
     }
     for (const k of [...TRASH_IMG, ...MATERIAL_IMG]) this.load.image(k, `assets/props/${k}.png`);
     for (const g of ['m', 'f']) this.load.image(`sleep_${g}`, `assets/house/sleep_${g}.png`);
+    for (const [k, s] of Object.entries(MONSTER_SHEETS)) this.load.spritesheet(`mon_${k}`, `assets/monsters/${k}.png`, { frameWidth: s.w, frameHeight: s.h });
     this.load.spritesheet('fireAnim', 'assets/props/fire_anim.png', { frameWidth: 130, frameHeight: 153 });
     for (const l of Object.values(LOCATIONS)) {
       for (const k of l.backdrop ?? []) if (!this.textures.exists(k)) this.load.image(k, `assets/${k}.jpg`);
@@ -268,7 +270,7 @@ export class GameScene extends Phaser.Scene {
     this.fitZoom();
     if (!LOCATIONS[loc].indoor) { this.camTarget.setPosition(x, y); cam.centerOn(x, y); }
     this.refreshObjects();
-    if (loc === 'forest' || loc === 'lake') this.hud.hint('attack');
+    if (loc === 'forest' || loc === 'lake' || loc === 'cave') this.hud.hint('attack');
   }
 
   private fog(x: number, y: number) {
@@ -711,12 +713,17 @@ export class GameScene extends Phaser.Scene {
     if (m.dead) {
       const a = Math.max(0, 1 - (now - v.deadAt) / 1500);
       g.setAlpha(a).setVisible(a > 0);
-      if (a <= 0) return;
+      if (a <= 0) { v.spr?.setVisible(false); return; }
     } else g.setAlpha(now - v.flashAt < 140 ? 0.5 : 1).setVisible(true);
-    drawMonster(v.p, m.kind as MonsterKind, t + v.id.length, m.moving, m.dead);
-    g.setScale(v.dir === 1 ? -1 : 1, 1).setPosition(v.x, v.y).setDepth(v.y);
+    // спрайт из листа Димы (tools/monster_sheet.py): кадр по направлению, при ходьбе подпрыгивает, мёртвый лежит на боку
+    const s = MONSTER_SHEETS[m.kind];
+    if (!v.spr) v.spr = this.add.sprite(v.x, v.y, `mon_${m.kind}`).setScale(s.scale).setOrigin(0.5, (s.h - s.foot) / s.h);
+    const hop = m.moving && !m.dead ? Math.abs(Math.sin((t + v.id.length) * 12)) * 2 : 0;
+    v.spr.setFrame(m.dead ? 1 : v.dir).setPosition(v.x, v.y - hop).setDepth(v.y).setAlpha(g.alpha).setVisible(g.visible)
+      .setRotation(m.dead ? -Math.PI / 2 : 0).setTint(m.dead ? 0x888888 : 0xffffff);
+    v.extra.fillStyle(0x000000, 0.25).fillEllipse(v.x, v.y, (s.w * s.scale) * 0.7, 8).setDepth(-8000); // тень
     if (!m.dead && (m.hp < m.maxHp || this.target === m.id)) {
-      const w = 26, y = v.y - (m.kind === 'deer' ? 46 : 28);
+      const w = 26, y = v.y - (s.h - s.foot) * s.scale - 6;
       v.extra.fillStyle(0x000000, 0.6).fillRect(v.x - w / 2 - 1, y - 1, w + 2, 5);
       v.extra.fillStyle(0xd83a3a).fillRect(v.x - w / 2, y, (w * m.hp) / m.maxHp, 3);
       v.extra.setDepth(1e6 - 1);

@@ -42,8 +42,8 @@ const NO_SPEED_CHECK = process.env.TEST_NO_SPEED === '1'; // только для
 const SPAWNABLE = new Set(['.', ',', ':']);
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by);
-const WORLD_LOCS: LocId[] = ['village', 'forest', 'lake'];
-const UNLOCK: Partial<Record<LocId, string>> = { forest: 'unlock_forest', lake: 'unlock_lake' };
+const WORLD_LOCS: LocId[] = ['village', 'forest', 'lake', 'cave'];
+const UNLOCK: Partial<Record<LocId, string>> = { forest: 'unlock_forest', lake: 'unlock_lake', cave: 'unlock_cave' };
 
 export class WorldRuntime {
   readonly room: string;

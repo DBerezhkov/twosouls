@@ -1,7 +1,7 @@
 // Контент мира: карты, объекты, задания. Логика движка сюда не лезет.
 import type { MonsterKind } from './config.ts';
 
-export type LocId = 'edge' | 'village' | 'house' | 'forest' | 'lake';
+export type LocId = 'edge' | 'village' | 'house' | 'forest' | 'lake' | 'cave';
 
 /*
  Легенда карт:
@@ -128,7 +128,7 @@ export const LOCATIONS: Record<LocId, LocationDef> = {
     backdrop: ['forest/forest', 'forest/forest'],
     // Сетка под фон assets/forest/forest.jpg (1792x896), генератор: tools/wild_maps.py.
     spawns: [
-      { kind: 'rat', count: 9, zone: { x: 3, y: 2, w: 48, h: 22 } },
+      { kind: 'rat', count: 10, zone: { x: 3, y: 2, w: 48, h: 22 } },
       { kind: 'deer', count: 5, zone: { x: 3, y: 2, w: 48, h: 22 } },
     ],
     map: [
@@ -167,8 +167,8 @@ export const LOCATIONS: Record<LocId, LocationDef> = {
     backdrop: ['lake/lake', 'lake/lake'],
     // Сетка под фон assets/lake/lake.jpg (1792x896), генератор: tools/wild_maps.py. Хижина и рыбак нарисованы на фоне.
     spawns: [
-      { kind: 'toad', count: 6, zone: { x: 18, y: 10, w: 34, h: 12 } },
-      { kind: 'slime', count: 4, zone: { x: 7, y: 14, w: 42, h: 12 } },
+      { kind: 'slime', count: 10, zone: { x: 7, y: 14, w: 42, h: 12 } },
+      { kind: 'crab', count: 5, zone: { x: 18, y: 10, w: 34, h: 12 } },
     ],
     map: [
       'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX~~~~~~~~~~~~~~~',
@@ -201,11 +201,48 @@ export const LOCATIONS: Record<LocId, LocationDef> = {
       'XXXXXXXXXXXXXXXXXXXXXXXXEEEEEXXXXXXXXXXXXXXXXXXXXXXXXXXX',
     ],
   },
+  cave: {
+    id: 'cave', name: 'Пещера', indoor: false, respawn: 'daily',
+    backdrop: ['cave/cave', 'cave/cave'],
+    // Сетка под фон assets/cave/cave.jpg (1792x896), генератор: tools/wild_maps.py.
+    spawns: [
+      { kind: 'goblin', count: 10, zone: { x: 8, y: 9, w: 40, h: 15 } },
+    ],
+    map: [
+      'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX',
+      'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX',
+      'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX.EEEE.XXXXX',
+      'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX......XXXXX',
+      'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX......XXXXX',
+      'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX...A..XXXXX',
+      'XXXXXXXXXXXXXXXXX.....XXXXXXXXXXXXXXXXXXXXXXX......XXXXX',
+      'XXXXXXXXXXXXXXXXX.....XXXXXXXXXXXXXXXXXXXXXXX......XXXXX',
+      'XXXXXXXXXXXXXXXXX.....XXXXXXXXXXXXXXXXXXXXXXX.XX...XXXXX',
+      'XXXXXXXX..............XXXXXXXXXXXXXXXXXXXXXXX.XX...XXXXX',
+      'XXXXXXXX...........XXXXXXXXXXXXX........XXXXX.XX...XXXXX',
+      'XXXXXXXX...........XXXXXXXXXXXXX...................XXXXX',
+      'XXXXXXXX...........XXXXXXXXXXXXX.....XXXXXX........XXXXX',
+      'XXXXXXXX....................XXXX.....XXXXXX........XXXXX',
+      'XXXXXXXX...XXXX......................XXXXXX........XXXXX',
+      'XXXXXXXXX..XXXX................XXXX..XXXXXX....XXXXXXXXX',
+      'XXXXXXXXXXXXX..................XXXX............XXXXXXXXX',
+      'XXXXXXXXXXXXX............XX....XXXX..........XXXXXXXXXXX',
+      'XXXXXXXXXXXXX............XX..................XXXXXXXXXXX',
+      'XXXXXXXXX................XX..................XXXXXXXXXXX',
+      'XXXXXXXX.........XXX.XXXXXXXXXX................XXXXXXXXX',
+      'XXXXXXXX.........XXX.XXXXXXXXXX..............XXXXXXXXXXX',
+      'XXXXXXXXXX...........XXXXXXXXXX.....XX.......XXXXXXXXXXX',
+      'XXXXXXXXXXXXXX.......XXXXXXXXXX..............XXXXXXXXXXX',
+      'XXXXXXXXXXXXXX..............XXX......XXXXXX....XXXXXXXXX',
+      'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX',
+      'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX',
+      'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX',
+    ],
+  },
 };
 
 /** Точки на карте мира. Новые места добавляются сюда. */
 // Карта мира - картинки Димы (assets/world/*.jpg), показываем ту, где видны все открытые места.
-// Пещера на последней картинке есть, в игре её пока нет: флаг unlock_cave никто не ставит.
 export const WORLD_MAP_IMAGES: { img: string; flag?: string }[] = [
   { img: 'world/map_3_cave', flag: 'unlock_cave' },
   { img: 'world/map_2_lake', flag: 'unlock_lake' },
@@ -217,6 +254,7 @@ export const WORLD_MAP: MapNode[] = [
   { id: 'village', name: 'Деревня', x: 40.9, y: 57.7, loc: 'village' },
   { id: 'forest', name: 'Лесная поляна', x: 26.8, y: 39.9, loc: 'forest', unlockFlag: 'unlock_forest' },
   { id: 'lake', name: 'Тихое озеро', x: 57.6, y: 34.7, loc: 'lake', unlockFlag: 'unlock_lake' },
+  { id: 'cave', name: 'Пещера', x: 67.7, y: 51.4, loc: 'cave', unlockFlag: 'unlock_cave' },
 ];
 
 // ---------- Задания ----------
@@ -274,11 +312,11 @@ export const QUESTS: QuestDef[] = [
     title: 'Миссия 2. Тихое озеро',
     steps: [
       { type: 'visit', loc: 'lake', text: 'Отправьтесь к Тихому озеру' },
-      { type: 'clear', loc: 'lake', text: 'Освободите озеро от жаб и слизней' },
+      { type: 'clear', loc: 'lake', text: 'Освободите озеро от слизней и крабов' },
       { type: 'interact', target: 'fisherman', text: 'Поговорите с рыбаком' },
     ],
     rewardXp: 100,
-    onComplete: { setFlags: ['lakeFreed', 'fishing'], message: 'Рыбак научил вас рыбачить! Озеро теперь безопасно навсегда.' },
+    onComplete: { setFlags: ['lakeFreed', 'fishing', 'unlock_cave'], message: 'Рыбак научил вас рыбачить! Озеро теперь безопасно навсегда. На карте мира появилась Пещера.' },
   },
 ];
 

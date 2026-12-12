@@ -97,7 +97,7 @@ export const FISH_BITE_MIN = 3000;
 export const FISH_BITE_MAX = 9000;
 export const FISH_HOOK_WINDOW = 1400;
 
-export type MonsterKind = 'rat' | 'deer' | 'toad' | 'slime';
+export type MonsterKind = 'rat' | 'deer' | 'slime' | 'crab' | 'goblin';
 export interface MonsterDef {
   name: string; level: number; hp: number; atk: number; def: number;
   speed: number; xp: number; meat: number;
@@ -109,10 +109,12 @@ export const MONSTERS: Record<MonsterKind, MonsterDef> = {
            aggressive: true, aggroRange: 150, attackRange: 30, attackCd: 1300, leash: 320, radius: 10 },
   deer:  { name: 'Олень', level: 1, hp: 40, atk: 0, def: 1, speed: 125, xp: 10, meat: 2,
            aggressive: false, aggroRange: 120, attackRange: 0, attackCd: 0, leash: 9999, radius: 13 },
-  toad:  { name: 'Болотная жаба', level: 2, hp: 55, atk: 11, def: 3, speed: 70, xp: 20, meat: 0,
-           aggressive: true, aggroRange: 160, attackRange: 34, attackCd: 1500, leash: 340, radius: 12 },
   slime: { name: 'Водяной слизень', level: 2, hp: 75, atk: 9, def: 5, speed: 50, xp: 20, meat: 0,
            aggressive: true, aggroRange: 140, attackRange: 32, attackCd: 1700, leash: 300, radius: 13 },
+  crab:  { name: 'Краб', level: 2, hp: 70, atk: 11, def: 4, speed: 60, xp: 22, meat: 0,
+           aggressive: true, aggroRange: 160, attackRange: 40, attackCd: 1500, leash: 340, radius: 18 },
+  goblin: { name: 'Гоблин', level: 3, hp: 90, atk: 13, def: 5, speed: 80, xp: 30, meat: 0,
+           aggressive: true, aggroRange: 170, attackRange: 40, attackCd: 1400, leash: 360, radius: 16 },
 };
 
 export const RECONNECT_GRACE_MS = 60_000;
