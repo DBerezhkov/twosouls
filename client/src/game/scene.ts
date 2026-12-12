@@ -8,6 +8,7 @@ import {
 import type { Fx, MonsterPub, PlayerPub } from '../../../shared/types.ts';
 import { drawFisherman, drawGroundTile, drawObject, drawSleeper, OBJ_SIZE, type ObjArt } from './art.ts';
 import { MONSTER_SHEETS } from './monsters.gen.ts';
+import { OCCLUDERS } from './occluders.gen.ts';
 import { F, HERO_K, HERO_SCALE, heroFrame, heroKey, heroTier, heroUrl, sheetOf } from './heroSprites.ts';
 import { HOUSE } from './house.gen.ts';
 import { GfxPainter } from './painter.ts';
@@ -70,6 +71,8 @@ export class GameScene extends Phaser.Scene {
   private objSprites = new Map<string, Phaser.GameObjects.Image>();
   private building?: Phaser.GameObjects.Image;
   private backdrop?: Phaser.GameObjects.Image;
+  private occ: Phaser.GameObjects.Image[] = []; // деревья, заборы, крыши поверх героев (tools/occluders.py)
+  private occKey = '';
   private flame?: Phaser.GameObjects.Graphics;
   /** Живой костёр из кадров Димы: стоит на фоне починенной деревни. */
   private campfire?: Phaser.GameObjects.Sprite;
@@ -107,10 +110,15 @@ export class GameScene extends Phaser.Scene {
     for (const l of Object.values(LOCATIONS)) {
       for (const k of l.backdrop ?? []) if (!this.textures.exists(k)) this.load.image(k, `assets/${k}.jpg`);
     }
+    for (const k of Object.keys(OCCLUDERS)) this.load.image(`${k}_fg`, `assets/${k}_fg.png`);
   }
 
   create() {
     this.makeTextures();
+    for (const [k, list] of Object.entries(OCCLUDERS)) {
+      const tex = this.textures.get(`${k}_fg`);
+      list.forEach(([ax, ay, w, h], i) => tex.add(`o${i}`, 0, ax, ay, w, h));
+    }
     this.anims.create({ key: 'fireAnim', frames: this.anims.generateFrameNumbers('fireAnim'), frameRate: 10, repeat: -1 });
     this.anims.create({ key: 'fireplace', frames: this.anims.generateFrameNumbers('fireplace'), frameRate: 8, repeat: -1 });
     this.camTarget = this.add.zone(0, 0, 1, 1);
@@ -166,6 +174,7 @@ export class GameScene extends Phaser.Scene {
     this.objSprites.clear();
     for (const v of this.views.values()) this.destroyView(v);
     this.views.clear();
+    this.showOccluders(LOCATIONS[loc].backdrop?.[0]);
     this.building = undefined; this.backdrop = undefined; this.flame = undefined; this.campfire = undefined; this.fisherman = undefined;
     this.loc = loc;
     S.loc = loc;
@@ -287,6 +296,15 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /** Куски фона (кроны, заборы, крыши) поверх героев: глубина = низ ствола, герой выше этой линии - за предметом. */
+  private showOccluders(key?: string) {
+    if (key === this.occKey) return;
+    for (const o of this.occ) o.destroy();
+    this.occ = []; this.occKey = key ?? '';
+    for (const [i, [, , , , x, y, base]] of (OCCLUDERS[key ?? ''] ?? []).entries())
+      this.occ.push(this.add.image(x, y, `${key}_fg`, `o${i}`).setOrigin(0, 0).setDepth(base));
+  }
+
   private waterOffset(o: MapObj) {
     const m = this.map;
     for (const [dx, dy] of [[0, 1], [-1, 0], [1, 0], [0, -1]]) if (m.ground[o.ty + dy]?.[o.tx + dx] === '~') return { x: dx * 40, y: dy * 40 };
@@ -320,7 +338,11 @@ export class GameScene extends Phaser.Scene {
       if (o.kind === 'fishSpot') img.setVisible(!!S.world?.flags.fishing);
     }
     const bd = LOCATIONS[this.loc].backdrop;
-    if (this.backdrop && bd) this.backdrop.setTexture(os.house === 'repaired' ? bd[1] : bd[0]).setDisplaySize(this.map.w * TILE, this.map.h * TILE);
+    if (this.backdrop && bd) {
+      const key = os.house === 'repaired' ? bd[1] : bd[0];
+      this.backdrop.setTexture(key).setDisplaySize(this.map.w * TILE, this.map.h * TILE);
+      this.showOccluders(key);
+    }
     // на обоих фонах деревни нарисованный огонь стёрт, горит анимация из кадров Димы
     this.campfire?.setVisible(os.campfire === 'lit' || os.house === 'repaired');
     if (this.building && this.loc === 'village') this.building.setTexture(os.house === 'repaired' ? 'houseFixed' : 'houseBroken');
