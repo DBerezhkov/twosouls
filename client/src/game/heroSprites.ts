@@ -1,5 +1,5 @@
 // Спрайты героев из атласов client/public/assets/heroes (собирает tools/hero_sheets.py).
-import type { ClassId, Gender } from '../../../shared/config.ts';
+import type { ClassId, Gender, SlotId } from '../../../shared/config.ts';
 import { HERO_SHEETS } from './heroes.gen.ts';
 
 /** Размер героя в мире: кадр рисуется в этом масштабе (герой примерно 45 px ростом). */
@@ -15,12 +15,17 @@ export const heroUrl = (cls: ClassId, gender: Gender) => `assets/heroes/${cls}_$
 export const sheetOf = (cls: ClassId, gender: Gender) => HERO_SHEETS[`${cls}_${gender}`];
 
 
-/** Направление игры (0 вниз, 1 влево, 2 вправо, 3 вверх) -> строка атласа (вниз, вправо, вверх, влево). */
+/** Комплект: 0 - рубаха (до сундука), 1 - снаряжение класса (надета броня у рыцаря, мантия у волшебника). */
+export function heroTier(cls: ClassId, equip: Partial<Record<SlotId, number>>): number {
+  return equip[cls === 'knight' ? 'armor' : 'robe'] === undefined ? 0 : 1;
+}
+
+/** Направление игры (0 вниз, 1 влево, 2 вправо, 3 вверх) -> строка в комплекте атласа (вниз, вправо, вверх, влево). */
 const DIR_ROW = [0, 3, 1, 2];
 
-export function heroFrame(cls: ClassId, gender: Gender, dir: number, col: number): number {
+export function heroFrame(cls: ClassId, gender: Gender, tier: number, dir: number, col: number): number {
   const s = sheetOf(cls, gender);
-  return DIR_ROW[dir] * s.cols + Math.min(col, s.cols - 1);
+  return (tier * 4 + DIR_ROW[dir]) * s.cols + Math.min(col, s.cols - 1);
 }
 
 // ---------- для HTML (меню, лобби, портреты) ----------
@@ -36,7 +41,7 @@ function image(cls: ClassId, gender: Gender, onReady: (img: HTMLImageElement) =>
 }
 
 /** Герой лицом к зрителю на canvas. k - масштаб кадра. */
-export function heroFrontCanvas(cls: ClassId, gender: Gender, k: number): HTMLCanvasElement {
+export function heroFrontCanvas(cls: ClassId, gender: Gender, tier: number, k: number): HTMLCanvasElement {
   const s = sheetOf(cls, gender);
   const sw = s.w, sh = s.h;
   const c = document.createElement('canvas');
@@ -44,13 +49,13 @@ export function heroFrontCanvas(cls: ClassId, gender: Gender, k: number): HTMLCa
   image(cls, gender, img => {
     const ctx = c.getContext('2d')!;
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img, 0, 0, sw, sh, 0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, tier * 4 * s.h, sw, sh, 0, 0, c.width, c.height);
   });
   return c;
 }
 
 /** Портрет: голова и плечи героя в квадрате size x size. */
-export function heroPortrait(cls: ClassId, gender: Gender, size: number): HTMLCanvasElement {
+export function heroPortrait(cls: ClassId, gender: Gender, tier: number, size: number): HTMLCanvasElement {
   const s = sheetOf(cls, gender);
   const c = document.createElement('canvas');
   c.width = size; c.height = size;
@@ -59,7 +64,7 @@ export function heroPortrait(cls: ClassId, gender: Gender, size: number): HTMLCa
   image(cls, gender, img => {
     const ctx = c.getContext('2d')!;
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img, s.w / 2 - box / 2, Math.max(0, top), box, box, 0, 0, size, size);
+    ctx.drawImage(img, s.w / 2 - box / 2, tier * 4 * s.h + Math.max(0, top), box, box, 0, 0, size, size);
   });
   return c;
 }

@@ -7,7 +7,7 @@ import {
 } from '../../../shared/maps.ts';
 import type { Fx, MonsterPub, PlayerPub } from '../../../shared/types.ts';
 import { drawFisherman, drawGroundTile, drawMonster, drawObject, drawSleeper, OBJ_SIZE, type ObjArt } from './art.ts';
-import { F, HERO_K, HERO_SCALE, heroFrame, heroKey, heroUrl, sheetOf } from './heroSprites.ts';
+import { F, HERO_K, HERO_SCALE, heroFrame, heroKey, heroTier, heroUrl, sheetOf } from './heroSprites.ts';
 import { HOUSE } from './house.gen.ts';
 import { GfxPainter } from './painter.ts';
 import { S } from './state.ts';
@@ -639,7 +639,8 @@ export class GameScene extends Phaser.Scene {
     const sh = sheetOf(pl.cls, pl.gender);
     if (!v.spr) v.spr = this.add.sprite(v.x, v.y, heroKey(pl.cls, pl.gender)).setScale(HERO_SCALE);
     const spr = v.spr;
-    const frame = (dir: number, col: number) => heroFrame(pl.cls, pl.gender, dir, col);
+    const tier = heroTier(pl.cls, pl.equip);
+    const frame = (dir: number, col: number) => heroFrame(pl.cls, pl.gender, tier, dir, col);
     if (spr.texture.key !== heroKey(pl.cls, pl.gender)) spr.setTexture(heroKey(pl.cls, pl.gender));
     spr.setOrigin(0.5, (sh.h - sh.foot) / sh.h).setRotation(0).setAlpha(1).setVisible(true).setCrop();
     spr.setPosition(v.x, v.y).setDepth(v.y);
