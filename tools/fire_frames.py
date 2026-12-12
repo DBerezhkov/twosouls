@@ -3,8 +3,8 @@
 1. Из каждого кадра вырезаем костёр (камни, брёвна, пламя, искры) без белого фона
    и без земли вокруг, выравниваем кадры по камням и складываем в полоску
    client/public/assets/props/fire_anim.png.
-2. В картинке починенной деревни затираем нарисованное неподвижное пламя
-   (client/public/assets/village/village_restored.jpg), чтобы оно не торчало
+2. В картинках деревни (разрушенной и починенной) затираем нарисованное неподвижное
+   пламя (client/public/assets/village/village_*.jpg), чтобы оно не торчало
    из-под анимации.
 """
 from pathlib import Path
@@ -16,7 +16,7 @@ from PIL import Image, ImageDraw
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / 'assets' / 'source'
 OUT = ROOT / 'client' / 'public' / 'assets' / 'props' / 'fire_anim.png'
-VILLAGE = ROOT / 'client' / 'public' / 'assets' / 'village' / 'village_restored.jpg'
+VILLAGE = ROOT / 'client' / 'public' / 'assets' / 'village'
 
 BOX = (330, 170, 910, 850)              # костёр в исходнике 1254x1254
 RING = (620, 691, 282, 152)             # эллипс каменного кольца: центр и полуоси
@@ -91,9 +91,9 @@ def frames():
     print(f'{OUT.relative_to(ROOT)}: 10 кадров {fw}x{fh}, origin {ox:.3f}, {oy:.3f}')
 
 
-def village():
+def village(name):
     """Затираем нарисованный огонь на фоне: всё яркое оранжевое над кольцом."""
-    img = Image.open(SRC / 'village' / 'village_restored.png').convert('RGB').resize((1280, 960), Image.LANCZOS)
+    img = Image.open(SRC / 'village' / f'{name}.png').convert('RGB').resize((1280, 960), Image.LANCZOS)
     a = np.asarray(img).copy()
     x0, y0, x1, y1 = PAINTED
     part = a[y0:y1, x0:x1].astype(np.float32)
@@ -104,10 +104,12 @@ def village():
     full[y0:y1, x0:x1] = mask
     bgr = cv2.cvtColor(a, cv2.COLOR_RGB2BGR)
     fixed = cv2.inpaint(bgr, full, 5, cv2.INPAINT_TELEA)
-    Image.fromarray(cv2.cvtColor(fixed, cv2.COLOR_BGR2RGB)).save(VILLAGE, quality=92)
-    print(f'{VILLAGE.relative_to(ROOT)}: затёрто {int((full > 0).sum())} пикселей огня')
+    out = VILLAGE / f'{name}.jpg'
+    Image.fromarray(cv2.cvtColor(fixed, cv2.COLOR_BGR2RGB)).save(out, quality=92)
+    print(f'{out.relative_to(ROOT)}: затёрто {int((full > 0).sum())} пикселей огня')
 
 
 if __name__ == '__main__':
     frames()
-    village()
+    village('village_ruined')
+    village('village_restored')

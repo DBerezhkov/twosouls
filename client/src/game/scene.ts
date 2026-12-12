@@ -289,15 +289,15 @@ export class GameScene extends Phaser.Scene {
     const cam = this.cameras.main;
     const W = this.scale.width, H = this.scale.height;
     const mw = this.map.w * TILE, mh = this.map.h * TILE;
-    if (LOCATIONS[this.loc].indoor) { // дом на 2/3 экрана, камера стоит в центре комнаты
-      cam.setZoom(Math.min(W / mw, H / mh) * 2 / 3);
+    const outdoorZoom = (w: number, h: number) => Math.max(Math.max(W / w, H / h), Math.min(2.6, Math.sqrt((W * H) / (w * h * 0.5))));
+    if (LOCATIONS[this.loc].indoor) { // в доме герой того же размера, что в деревне; комната посреди чёрного экрана
+      const v = getMap('village');
+      cam.setZoom(outdoorZoom(v.w * TILE, v.h * TILE));
       this.camTarget.setPosition(mw / 2, mh / 2);
       cam.centerOn(mw / 2, mh / 2);
       return;
     }
-    let z = Math.sqrt((W * H) / (mw * mh * 0.5));
-    z = Math.max(Math.max(W / mw, H / mh), Math.min(2.6, z));
-    cam.setZoom(z);
+    cam.setZoom(outdoorZoom(mw, mh));
   }
 
   /** Состояние объектов (мусор убран, дом починен и т.п.). */
@@ -312,8 +312,8 @@ export class GameScene extends Phaser.Scene {
     }
     const bd = LOCATIONS[this.loc].backdrop;
     if (this.backdrop && bd) this.backdrop.setTexture(os.house === 'repaired' ? bd[1] : bd[0]).setDisplaySize(this.map.w * TILE, this.map.h * TILE);
-    // на починенном фоне огонь стёрт, вместо него горит анимация
-    this.campfire?.setVisible(os.house === 'repaired');
+    // на обоих фонах деревни нарисованный огонь стёрт, горит анимация из кадров Димы
+    this.campfire?.setVisible(os.campfire === 'lit' || os.house === 'repaired');
     if (this.building && this.loc === 'village') this.building.setTexture(os.house === 'repaired' ? 'houseFixed' : 'houseBroken');
     const fixed = os.gate === 'repaired';
     for (const o of this.layer) {
