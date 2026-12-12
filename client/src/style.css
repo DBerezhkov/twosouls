@@ -136,17 +136,15 @@ kbd { font-size: 10px; opacity: .7; }
 .empty { opacity: .6; font-style: italic; }
 .stats { margin-bottom: 10px; font-weight: bold; }
 .cook { margin: 10px 0; } .cook input { width: 70px; }
-.worldmap { position: relative; height: 380px; border-radius: 10px; border: 3px solid #8a6230;
-  background: radial-gradient(circle at 30% 60%, #b9cf8a 0 12%, transparent 13%), radial-gradient(circle at 45% 38%, #6f9a4a 0 15%, transparent 16%),
-    radial-gradient(circle at 64% 68%, #6aa8d8 0 9%, transparent 10%), radial-gradient(circle at 80% 45%, #8a7a5a 0 18%, transparent 19%), #e8d6a8; }
-.roads { position: absolute; inset: 0; width: 100%; height: 100%; }
-.roads path { fill: none; stroke: #8a6230; stroke-width: .6; stroke-dasharray: 1.5 1.2; }
-.node { position: absolute; transform: translate(-50%, -50%); background: none; border: none; color: #3a2410; text-shadow: 0 1px 0 #fff; display: flex; flex-direction: column; align-items: center; padding: 0; z-index: 1; }
-.node i { width: 22px; height: 22px; border-radius: 50%; background: #c9a55a; border: 3px solid #6b4a24; }
-.node.open i { background: #e0a020; box-shadow: 0 0 10px #ffd060; }
-.node.locked { opacity: .55; cursor: default; }
-.node.here i { background: #4ab04a; }
-.node span { font-weight: bold; } .node em { font-size: 11px; color: #2a6a2a; font-style: normal; } .node em.pt { color: #2a4aa0; }
+.modal.mapmodal { width: min(1000px, 94vw, calc((86vh - 110px) * 4 / 3)); }
+.worldmap { position: relative; aspect-ratio: 1448 / 1086; border-radius: 10px; border: 3px solid #6b4a24; background: center / cover no-repeat #1a1410; }
+/* прозрачная кнопка поверх подписи места на картинке */
+.node { position: absolute; transform: translate(-50%, -50%); width: 12.5%; height: 6%; background: none; border: 2px solid transparent; border-radius: 8px;
+  padding: 0; z-index: 1; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
+.node:hover { border-color: #ffd060; box-shadow: 0 0 12px #ffd060; }
+.node.here { border-color: #6fdc6f; }
+.node em { position: absolute; top: 105%; white-space: nowrap; font-size: 12px; font-style: normal; font-weight: bold; color: #b8ff9a;
+  text-shadow: 0 1px 2px #000, 0 0 4px #000; } .node em.pt { top: 135%; color: #9ac8ff; }
 body.offline::after { content: 'Связь потеряна, переподключаемся...'; position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
   background: rgba(0,0,0,.85); padding: 16px 24px; border-radius: 10px; font-size: 18px; z-index: 10; }
 @media (max-width: 800px) { .menu.main { grid-template-columns: 1fr; gap: 0; } .menu h1 { font-size: 46px; } .quest { display: none; } .chat { width: 260px; } .picks { grid-template-columns: repeat(2, 1fr); } }

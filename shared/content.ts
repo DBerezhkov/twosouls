@@ -200,14 +200,19 @@ export const LOCATIONS: Record<LocId, LocationDef> = {
 };
 
 /** Точки на карте мира. Новые места добавляются сюда. */
-export interface MapNode { id: string; name: string; x: number; y: number; loc?: LocId; unlockFlag?: string; hint?: string }
+// Карта мира - картинки Димы (assets/world/*.jpg), показываем ту, где видны все открытые места.
+// Пещера на последней картинке есть, в игре её пока нет: флаг unlock_cave никто не ставит.
+export const WORLD_MAP_IMAGES: { img: string; flag?: string }[] = [
+  { img: 'world/map_3_cave', flag: 'unlock_cave' },
+  { img: 'world/map_2_lake', flag: 'unlock_lake' },
+  { img: 'world/map_1_forest' },
+];
+/** Места на карте: x, y - подпись места на картинке, в процентах. */
+export interface MapNode { id: string; name: string; x: number; y: number; loc: LocId; unlockFlag?: string }
 export const WORLD_MAP: MapNode[] = [
-  { id: 'village', name: 'Деревня', x: 22, y: 62, loc: 'village' },
-  { id: 'forest', name: 'Лесная поляна', x: 42, y: 40, loc: 'forest', unlockFlag: 'unlock_forest' },
-  { id: 'lake', name: 'Тихое озеро', x: 62, y: 66, loc: 'lake', unlockFlag: 'unlock_lake' },
-  { id: 'goblins', name: '???', x: 74, y: 34, hint: 'Где-то здесь держат кузнеца' },
-  { id: 'unknown', name: '???', x: 86, y: 58, hint: 'Неизвестные земли' },
-  { id: 'catacombs', name: '???', x: 56, y: 16, hint: 'Катакомбы' },
+  { id: 'village', name: 'Деревня', x: 40.9, y: 57.7, loc: 'village' },
+  { id: 'forest', name: 'Лесная поляна', x: 26.8, y: 39.9, loc: 'forest', unlockFlag: 'unlock_forest' },
+  { id: 'lake', name: 'Тихое озеро', x: 57.6, y: 34.7, loc: 'lake', unlockFlag: 'unlock_lake' },
 ];
 
 // ---------- Задания ----------

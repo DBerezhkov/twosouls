@@ -1,6 +1,6 @@
 // Интерфейс поверх игры (HTML): портреты, задание, панель способностей, чат, голос, окна.
 import { CLASSES, EQUIPMENT, ITEMS, TIER_MULT, TIER_NAMES, type ItemId } from '../../../shared/config.ts';
-import { LOCATIONS, QUESTS, WORLD_MAP, type LocId } from '../../../shared/content.ts';
+import { LOCATIONS, QUESTS, WORLD_MAP, WORLD_MAP_IMAGES, type LocId } from '../../../shared/content.ts';
 import type { ChatMsg, Inventory, PlayerPub } from '../../../shared/types.ts';
 import { heroPortrait, heroTier } from './heroSprites.ts';
 import { S } from './state.ts';
@@ -382,20 +382,19 @@ export class Hud {
     const w = S.world;
     const partner = S.partner();
     const travel = !!onChoose;
-    const nodes = WORLD_MAP.map(n => {
-      const open = !n.unlockFlag || !!w?.flags[n.unlockFlag];
-      const here = n.loc && (n.loc === S.loc || (S.loc === 'house' && n.loc === 'village'));
-      const pHere = partner && partner.status !== 'offline' && n.loc && (partner.loc === n.loc || (partner.loc === 'house' && n.loc === 'village'));
-      const known = !!n.loc && open;
-      return `<button class="node ${known ? 'open' : 'locked'} ${here ? 'here' : ''}" data-loc="${known ? n.loc : ''}" style="left:${n.x}%;top:${n.y}%"
-        title="${esc(known ? n.name : n.hint ?? 'Неизвестно')}">
-        <i></i><span>${esc(known ? n.name : '???')}</span>${here ? '<em>вы здесь</em>' : ''}${pHere ? '<em class="pt">напарник</em>' : ''}</button>`;
+    const img = WORLD_MAP_IMAGES.find(m => !m.flag || w?.flags[m.flag])!.img;
+    // подписи мест уже на картинке: поверх них прозрачные кнопки, под ними отметки «вы здесь» и «напарник»
+    const nodes = WORLD_MAP.filter(n => !n.unlockFlag || w?.flags[n.unlockFlag]).map(n => {
+      const here = n.loc === S.loc || (S.loc === 'house' && n.loc === 'village') || (S.loc === 'edge' && n.loc === 'village');
+      const pHere = partner && partner.status !== 'offline' && (partner.loc === n.loc || (partner.loc === 'house' && n.loc === 'village'));
+      return `<button class="node open ${here ? 'here' : ''}" data-loc="${n.loc}" style="left:${n.x}%;top:${n.y}%" title="${esc(n.name)}">
+        ${here ? '<em>вы здесь</em>' : ''}${pHere ? '<em class="pt">напарник</em>' : ''}</button>`;
     }).join('');
-    const body = h(`<div><div class="worldmap">${nodes}<svg class="roads" viewBox="0 0 100 100" preserveAspectRatio="none">
-      <path d="M22 62 L42 40 L62 66 M42 40 L56 16 M62 66 L74 34 L86 58" /></svg></div>
+    const body = h(`<div><div class="worldmap" style="background-image:url(assets/${img}.jpg)">${nodes}</div>
       <p class="sub">${travel ? 'Выберите, куда отправиться.' : 'Чтобы отправиться в путь, выйдите в туман на краю локации.'}</p>
       ${travel ? '<div class="btns"><button class="stay">Остаться здесь</button></div>' : ''}</div>`);
-    const m = this.modal('map', 'Карта мира', body, true);
+    const m = this.modal('map', '', body, true);
+    m.classList.add('mapmodal');
     const cancel = () => { this.closeModal(); onCancel(); };
     m.querySelector<HTMLElement>('.x')!.onclick = cancel;
     m.querySelector<HTMLElement>('.stay')?.addEventListener('click', cancel);
