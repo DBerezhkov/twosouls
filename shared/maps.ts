@@ -229,15 +229,27 @@ export function findPath(m: ParsedMap, sx: number, sy: number, ex: number, ey: n
 }
 
 /** Ближайшая проходимая точка рядом с объектом (для подхода). */
+/** С какого расстояния (px от центра клетки) можно пользоваться предметом. Костёр большой: каменное кольцо 4x2 клетки. */
+export function reachOf(o: MapObj): number {
+  return o.kind === 'campfire' ? 110 : 84;
+}
+
 export function approachPoint(m: ParsedMap, o: MapObj, fromX: number, fromY: number): { x: number; y: number } {
   if (!o.blocks) return { x: o.x, y: o.y };
   let best = { x: o.x, y: o.y + TILE }, bd = 1e12;
-  for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
-    const tx = o.tx + dx, ty = o.ty + dy;
-    if (isBlockedTile(m, tx, ty)) continue;
-    const p = { x: tx * TILE + TILE / 2, y: ty * TILE + TILE / 2 };
-    const d = (p.x - fromX) ** 2 + (p.y - fromY) ** 2 + (dy === 1 ? -2000 : 0);
-    if (d < bd) { bd = d; best = p; }
+  // свободная клетка, с которой достаёт; сначала соседние, у костра и дальше (он за лавками)
+  for (let r = 1; r <= 3 && (bd === 1e12 || reachOf(o) > 84); r++) {
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+      const tx = o.tx + dx, ty = o.ty + dy;
+      if (isBlockedTile(m, tx, ty)) continue;
+      const p = { x: tx * TILE + TILE / 2, y: ty * TILE + TILE / 2 };
+      const near = Math.hypot(p.x - o.x, p.y - o.y);
+      if (near > reachOf(o) - 4) continue;
+      // ближе к игроку и вплотную к предмету; клетка прямо под предметом чуть лучше
+      const d = Math.hypot(p.x - fromX, p.y - fromY) + 2 * near - (dy === 1 ? 30 : 0);
+      if (d < bd) { bd = d; best = p; }
+    }
   }
   return best;
 }

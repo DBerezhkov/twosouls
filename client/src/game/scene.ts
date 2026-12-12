@@ -108,7 +108,7 @@ export class GameScene extends Phaser.Scene {
     for (const [k, s] of Object.entries(MONSTER_SHEETS)) this.load.spritesheet(`mon_${k}`, `assets/monsters/${k}.png`, { frameWidth: s.w, frameHeight: s.h });
     this.load.spritesheet('fireAnim', 'assets/props/fire_anim.png', { frameWidth: 130, frameHeight: 153 });
     for (const l of Object.values(LOCATIONS)) {
-      for (const k of l.backdrop ?? []) if (!this.textures.exists(k)) this.load.image(k, `assets/${k}.jpg`);
+      for (const k of l.backdrop ?? []) if (k && !this.textures.exists(k)) this.load.image(k, `assets/${k}.jpg`);
     }
     for (const k of Object.keys(OCCLUDERS)) this.load.image(`${k}_fg`, `assets/${k}_fg.png`);
   }
@@ -251,9 +251,9 @@ export class GameScene extends Phaser.Scene {
       if (o.kind === 'campfire' && backdrop) { // костёр нарисован на фоне, рисуем только огонь
         const by = o.y + TILE / 2;
         this.flame = add(this.add.graphics().setDepth(by + 1));
-        this.flame.setData('x', o.x + 14); this.flame.setData('y', o.y + 12);
-        // кадры собраны tools/fire_frames.py; origin = центр каменного кольца
-        this.campfire = add(this.add.sprite(o.x + 17, o.y + 21, 'fireAnim').setOrigin(0.501, 0.765).setDepth(by + 1).setVisible(false));
+        this.flame.setData('x', o.x + 14); this.flame.setData('y', o.y - 20);
+        // кадры собраны tools/fire_frames.py; origin = центр каменного кольца (641, 453 на фоне)
+        this.campfire = add(this.add.sprite(o.x + 17, o.y - 11, 'fireAnim').setOrigin(0.501, 0.765).setDepth(by + 1).setVisible(false));
         this.campfire.play('fireAnim');
         continue;
       }
@@ -333,13 +333,13 @@ export class GameScene extends Phaser.Scene {
     for (const [id, img] of this.objSprites) {
       const o = this.map.objects.find(o => o.id === id);
       if (!o) continue;
-      if (o.kind === 'trash' || o.kind === 'material') img.setVisible(os[id] !== 'removed');
+      if (o.kind === 'trash' || o.kind === 'material') img.setVisible(!debrisGone(o, os));
       if (o.kind === 'gate') img.setTexture(os.gate === 'repaired' ? 'gateFixed' : 'gateBroken');
       if (o.kind === 'fishSpot') img.setVisible(!!S.world?.flags.fishing);
     }
     const bd = LOCATIONS[this.loc].backdrop;
     if (this.backdrop && bd) {
-      const key = os.house === 'repaired' ? bd[1] : bd[0];
+      const key = os.house !== 'repaired' ? bd[0] : S.world?.flags.smithFreed && bd[2] ? bd[2] : bd[1];
       this.backdrop.setTexture(key).setDisplaySize(this.map.w * TILE, this.map.h * TILE);
       this.showOccluders(key);
     }
@@ -406,7 +406,7 @@ export class GameScene extends Phaser.Scene {
     }
     let best: MapObj | null = null, bd = 1e9;
     for (const o of this.map.objects) {
-      if ((o.kind === 'trash' || o.kind === 'material') && os[o.id] === 'removed') continue;
+      if ((o.kind === 'trash' || o.kind === 'material') && debrisGone(o, os)) continue;
       if (o.kind === 'table' || o.kind === 'plant') continue;
       if (o.kind === 'fishSpot' && !S.world?.flags.fishing) continue;
       let cx = o.x, cy = o.y, rx = 20, ry = 22;
@@ -913,7 +913,7 @@ export class GameScene extends Phaser.Scene {
     const os = S.world?.objState ?? {};
     let best: MapObj | null = null, bd = 64;
     for (const o of this.map.objects) {
-      if ((o.kind === 'trash' || o.kind === 'material') && os[o.id] === 'removed') continue;
+      if ((o.kind === 'trash' || o.kind === 'material') && debrisGone(o, os)) continue;
       if (o.kind === 'table' || o.kind === 'plant') continue;
       if (o.kind === 'fishSpot' && !S.world?.flags.fishing) continue;
       if (o.kind === 'bed' && o.slot !== S.slot) continue;
@@ -941,3 +941,8 @@ function dirOf(dx: number, dy: number, prev: number) {
 let emitFn: (ev: string, d?: unknown) => void = () => {};
 export function setEmitter(fn: (ev: string, d?: unknown) => void) { emitFn = fn; }
 function socketEmit(ev: string, d?: unknown) { emitFn(ev, d); }
+
+/** Мусор убран. В старых сохранениях мусор лежал в других клетках: после костра (мусор) и ремонта дома (материалы) его нет. */
+function debrisGone(o: MapObj, os: Record<string, string>) {
+  return os[o.id] === 'removed' || (o.kind === 'trash' ? !!os.campfire : os.house === 'repaired');
+}

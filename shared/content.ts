@@ -28,8 +28,8 @@ export interface LocationDef {
   /** daily: обновляется после сна. untilFreed: обновляется после сна, пока не освобождена. */
   respawn: 'none' | 'daily' | 'untilFreed';
   freedFlag?: string;
-  /** Нарисованный фон вместо тайлов: [до восстановления, после]. Карта тогда только задаёт проходимость. */
-  backdrop?: [string, string];
+  /** Нарисованный фон вместо тайлов: [до восстановления, после, после с кузнецом]. Карта тогда только задаёт проходимость. */
+  backdrop?: [string, string, string?];
 }
 
 export const LOCATIONS: Record<LocId, LocationDef> = {
@@ -68,39 +68,40 @@ export const LOCATIONS: Record<LocId, LocationDef> = {
   },
   village: {
     id: 'village', name: 'Заброшенная деревня', indoor: false, spawns: [], respawn: 'none',
-    backdrop: ['village/village_ruined', 'village/village_restored'],
+    backdrop: ['village/village_ruined', 'village/village_restored', 'village/village_smith'],
     // Сетка под фон assets/village/*.jpg (1280x960), генератор: tools/village_map.py.
+    // Фоны: разрушенная, после ремонта дома, после ремонта с освобождённым кузнецом (флаг smithFreed).
     map: [
-      'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX',
-      'XXXXX#############......XXXXXXXXXXXXXXXX',
-      'XXXXX#############......XXXXXXXX...XXXXX',
-      'XXXXX#############......XXXXXXXX...XXXXX',
-      'XXXXX#############......XXXXXXXX.XXXXXXX',
-      'XXXXX#############..X...XXXXXXX..XXXXXXX',
-      'XXXXX#############..X...XXXXXXX..XXXXXXX',
-      'XX.XX#############....t...XXXXX......XXX',
-      'XXXXX#############XX........X........XXX',
-      'XX.XX#########D###......t...............',
-      'XX............o..S...........m..........',
-      'X.....X.t...............................',
-      'X.....................XXX..........m....',
-      'XX.........t...XX.XCXXXXX...X.........X.',
-      'XX..X..........XX.XXXX..................',
-      'X.XXXXXXXXXX......XXX.............t.....',
-      'X.XXXXXXXXXX.t....XXX.....m....t........',
-      'X.XXXXXXXXXX........................XXXX',
-      'X.XXXXXXXXXX.......P..t........XXX..XXXX',
-      'XXXXXXXXXXXX...................XXX..XXXX',
-      'XXXX........m...X.......X..t........XXXX',
-      'XXXXXX..........X.......X...m......XXXXX',
-      'XXXXXXXXXXX..t..X.......X......XXXXXXXXX',
-      'XXXXXXXXXXXXXXXXX.......XXXXXXXXXXXXXXXX',
-      'XXXXXXXXXXXXXXXXX:::::::XXXXXXXXXXXXXXXX',
-      'XXXXXXXXXXXXXXXXX:::::::XXXXXXXXXXXXXXXX',
+      'XXXXX#############XXXXXXXXXXXXXXXXXXXXXX',
+      'XXXXX#############XXXXXXXXXXXXXXXXXXXXXX',
+      'XXXXX#############XXXXXXXXXXXXXXXXXXXXXX',
+      'XXXXX#############XXXXXXXXXXXXXXXXXXXXXX',
+      'XXXXX#############XXXXXXXXXXXXXXXXXXXXXX',
+      'XXXXX#############XXXXXXXXXXXXXXXXXXXXXX',
+      'XXXXX#############............XXXXXXXXXX',
+      'XXXXX#############..X...............XXXX',
+      'XXXXX#############..X........m..........',
+      'XXXXX##########D##................t.....',
+      'XX.XXXXXX...XX.o.S..t...................',
+      'X..........................t........m...',
+      'X.....m...t....XXX....XXX...............',
+      'X.X.X..........XXXXXXXXXX...............',
+      'X.XXXXXXXXXXX.....XCXX...............t..',
+      'X.XXXXXXXXXXX.....XXXX.........t........',
+      'X.XXXXXXXXXXX.....XXXX....m.............',
+      'X...XXXXXXXXX.t....................XXXXX',
+      'X...XXXXXXXXX.......P..t...........XXXXX',
+      'X...XXXXXXXXX...................m..XXXXX',
+      'XX..............X.......X..........XXXXX',
+      'XXXXX........t..X.......X.t...........XX',
+      'XXXXXXXXX......XX.......X..........XXXXX',
+      'XXXXXXXXXXXX...XX.....X.X.......XXXXXXXX',
+      'XXXXXXXXXXXXXXXXX.....X.XXXXXXXXXXXXXXXX',
+      'XXXXXXXXXXXXXXXXXXXX...XXXXXXXXXXXXXXXXX',
+      'XXXXXXXXXXXXXXXXX......XXXXXXXXXXXXXXXXX',
       'XXXXXXXXXXXXXXXXX...A...XXXXXXXXXXXXXXXX',
-      'XXXXXXXXXXXXXXXXX:::::::XXXXXXXXXXXXXXXX',
-      'XXXXXXXXXXXXXXXXXEEEEEEEXXXXXXXXXXXXXXXX',
-      'XXXXXXXXXXXXXXXXXEEEEEEEXXXXXXXXXXXXXXXX',
+      'XXXXXXXXXXXXXXXXXXEEEEEEXXXXXXXXXXXXXXXX',
+      'XXXXXXXXXXXXXXXXXXEEEEEEXXXXXXXXXXXXXXXX',
     ],
   },
   house: {

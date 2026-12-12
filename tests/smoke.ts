@@ -2,7 +2,7 @@
 import { drawFisherman, drawGroundTile, drawObject, drawSleeper, OBJ_SIZE, type ObjArt } from '../client/src/game/art.ts';
 import type { Painter } from '../client/src/game/painter.ts';
 import { LOCATIONS, type LocId } from '../shared/content.ts';
-import { approachPoint, findPath, getMap } from '../shared/maps.ts';
+import { approachPoint, findPath, getMap, reachOf } from '../shared/maps.ts';
 
 let ops = 0, bad = 0;
 const chk = (...n: number[]) => { ops++; if (n.some(v => !Number.isFinite(v))) bad++; };
@@ -29,7 +29,7 @@ for (const id of Object.keys(LOCATIONS) as LocId[]) {
     const pt = approachPoint(m, o, from.x, from.y);
     const path = findPath(m, from.x, from.y, pt.x, pt.y, 20000);
     const end = path?.[path.length - 1];
-    if (!end || Math.hypot(end.x - o.x, end.y - o.y) > 84) { unreachable++; console.log('  недостижим', id, o.id); }
+    if (!end || Math.hypot(end.x - o.x, end.y - o.y) > reachOf(o)) { unreachable++; console.log('  недостижим', id, o.id); }
   }
 }
 console.log(`отрисовка: ${ops} операций, некорректных чисел: ${bad}; недостижимых объектов: ${unreachable}`);

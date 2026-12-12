@@ -6,7 +6,7 @@ import {
   TICK_MS, TIER_MULT, TILE, xpLevelFactor, xpToNext, type ItemId, type MonsterDef, type MonsterKind, type SlotId,
 } from '../../shared/config.ts';
 import { FISHERMAN_LINES, LOCATIONS, QUESTS, type LocId, type StepDef } from '../../shared/content.ts';
-import { approachPoint, circleBlocked, findPath, getMap, isExitPx, lineClear, moveWithCollision, type ParsedMap } from '../../shared/maps.ts';
+import { approachPoint, circleBlocked, reachOf, findPath, getMap, isExitPx, lineClear, moveWithCollision, type ParsedMap } from '../../shared/maps.ts';
 import type {
   Fx, MePriv, MonsterPub, PlayerPub, PlayerSave, Pose, Snapshot, WorldFile, WorldPub, WorldSave,
 } from '../../shared/types.ts';
@@ -272,7 +272,7 @@ export class WorldRuntime {
     const m = getMap(p.loc);
     const o = m.objects.find(o => o.id === id);
     if (!o) return null;
-    if (dist(p.x, p.y, o.x, o.y) > 84) return null;
+    if (dist(p.x, p.y, o.x, o.y) > reachOf(o)) return null;
     return o;
   }
 

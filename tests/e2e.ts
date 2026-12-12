@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { io, type Socket } from 'socket.io-client';
-import { getMap, findPath } from '../shared/maps.ts';
+import { approachPoint, getMap, findPath } from '../shared/maps.ts';
 import type { LocId } from '../shared/content.ts';
 import type { MePriv, Snapshot, WorldPub } from '../shared/types.ts';
 
@@ -80,7 +80,8 @@ class Bot {
   async use(id: string) {
     const o = getMap(this.loc).objects.find(o => o.id === id)!;
     if (!o) throw new Error('нет объекта ' + id);
-    await this.walkTo(o.x, o.blocks ? o.y + 32 : o.y);
+    const pt = approachPoint(getMap(this.loc), o, this.x, this.y);
+    await this.walkTo(pt.x, pt.y);
     this.emit('interact', { id });
     await sleep(60);
   }
