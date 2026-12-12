@@ -101,6 +101,7 @@ export class GameScene extends Phaser.Scene {
     }
     for (const k of [...TRASH_IMG, ...MATERIAL_IMG]) this.load.image(k, `assets/props/${k}.png`);
     for (const g of ['m', 'f']) this.load.image(`sleep_${g}`, `assets/house/sleep_${g}.png`);
+    this.load.spritesheet('fireplace', 'assets/house/fireplace.png', { frameWidth: HOUSE.fireplace.w, frameHeight: HOUSE.fireplace.h });
     for (const [k, s] of Object.entries(MONSTER_SHEETS)) this.load.spritesheet(`mon_${k}`, `assets/monsters/${k}.png`, { frameWidth: s.w, frameHeight: s.h });
     this.load.spritesheet('fireAnim', 'assets/props/fire_anim.png', { frameWidth: 130, frameHeight: 153 });
     for (const l of Object.values(LOCATIONS)) {
@@ -111,6 +112,7 @@ export class GameScene extends Phaser.Scene {
   create() {
     this.makeTextures();
     this.anims.create({ key: 'fireAnim', frames: this.anims.generateFrameNumbers('fireAnim'), frameRate: 10, repeat: -1 });
+    this.anims.create({ key: 'fireplace', frames: this.anims.generateFrameNumbers('fireplace'), frameRate: 8, repeat: -1 });
     this.camTarget = this.add.zone(0, 0, 1, 1);
     this.cameras.main.startFollow(this.camTarget, true, 0.15, 0.15);
     this.cameras.main.setBackgroundColor('#1b2a1b');
@@ -178,6 +180,10 @@ export class GameScene extends Phaser.Scene {
     if (backdrop) { // нарисованный фон: деревья, забор, дом уже на картинке
       this.backdrop = add(this.add.image(0, 0, backdrop[0]).setOrigin(0, 0).setDisplaySize(m.w * TILE, m.h * TILE).setDepth(-10000));
     } else add(this.add.image(0, 0, this.groundTexture(loc)).setOrigin(0, 0).setDepth(-10000));
+    if (loc === 'house') { // огонь в камине поверх нарисованного (кадры из tools/house_assets.py), сам камин с фона
+      const k = (m.w * TILE) / HOUSE.w, f = HOUSE.fireplace;
+      add(this.add.sprite(f.x * k, f.y * k, 'fireplace').setOrigin(0, 0).setScale(k).setDepth(-9999)).play('fireplace');
+    }
 
     // декорации по тайлам
     const raw = LOCATIONS[loc].map;
