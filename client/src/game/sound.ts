@@ -2,7 +2,12 @@
 let ctx: AudioContext | null = null;
 let volume = Number(localStorage.getItem('twosouls_sfx') ?? '0.5');
 
-export function setSfxVolume(v: number) { volume = v; localStorage.setItem('twosouls_sfx', String(v)); }
+let onChange: (() => void) | null = null;
+
+export function setSfxVolume(v: number) { volume = v; localStorage.setItem('twosouls_sfx', String(v)); onChange?.(); }
+/** Музыка: громкость берётся из того же ползунка «Звуки игры»; файл уже вдвое тише оригинала. */
+export function musicVolume() { return Math.min(1, volume * 2); }
+export function onVolumeChange(cb: () => void) { onChange = cb; }
 export function getSfxVolume() { return volume; }
 
 function tone(freq: number, dur: number, type: OscillatorType = 'sine', vol = 0.2, slide = 0, delay = 0) {

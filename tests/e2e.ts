@@ -206,7 +206,7 @@ async function main() {
   await waitFor(() => A.had('dayEnd') && B.had('dayEnd'), 3000, 'конец дня');
   check(A.world!.day === 2, 'наступил день 2');
   check(A.world!.quest?.id === 'forest' && A.world!.flags.unlock_forest, 'пролог закрыт, лес открыт');
-  const file = JSON.parse(fs.readFileSync(path.join(dataDir, cr.id + '.json'), 'utf8'));
+  const file = JSON.parse(fs.readFileSync(path.join(dataDir, 'worlds', cr.id + '.json'), 'utf8'));
   check(file.save.day === 2 && file.save.players[0].equipment.length === 3, 'сохранение записано на диск');
 
   console.log('Лес');

@@ -13,7 +13,7 @@ import { F, HERO_K, HERO_SCALE, heroFrame, heroKey, heroTier, heroUrl, sheetOf }
 import { HOUSE } from './house.gen.ts';
 import { GfxPainter } from './painter.ts';
 import { S } from './state.ts';
-import { sfx } from './sound.ts';
+import { musicVolume, onVolumeChange, sfx } from './sound.ts';
 
 type Action =
   | { type: 'interact'; id: string }
@@ -76,6 +76,7 @@ export class GameScene extends Phaser.Scene {
   private flame?: Phaser.GameObjects.Graphics;
   /** Живой костёр из кадров Димы: стоит на фоне починенной деревни. */
   private campfire?: Phaser.GameObjects.Sprite;
+  private music?: Phaser.Sound.BaseSound;
   private fisherman?: { g: Phaser.GameObjects.Graphics; x: number; y: number };
   private views = new Map<string, View>();
   private camTarget!: Phaser.GameObjects.Zone;
@@ -111,6 +112,7 @@ export class GameScene extends Phaser.Scene {
       for (const k of l.backdrop ?? []) if (k && !this.textures.exists(k)) this.load.image(k, `assets/${k}.jpg`);
     }
     for (const k of Object.keys(OCCLUDERS)) this.load.image(`${k}_fg`, `assets/${k}_fg.png`);
+    this.load.audio('music_village', 'assets/music/village.mp3');
   }
 
   create() {
@@ -327,6 +329,17 @@ export class GameScene extends Phaser.Scene {
     cam.setZoom(outdoorZoom(mw, mh));
   }
 
+  /** Музыка отстроенной деревни (с кузнецом и без): по кругу без остановки, пока герой в деревне. */
+  private updateMusic(on: boolean) {
+    if (!on) { this.music?.stop(); return; }
+    if (!this.music) {
+      this.music = this.sound.add('music_village', { loop: true });
+      onVolumeChange(() => (this.music as Phaser.Sound.WebAudioSound | undefined)?.setVolume(musicVolume()));
+    }
+    (this.music as Phaser.Sound.WebAudioSound).setVolume(musicVolume());
+    if (!this.music.isPlaying) this.music.play();
+  }
+
   /** Состояние объектов (мусор убран, дом починен и т.п.). */
   refreshObjects() {
     const os = S.world?.objState ?? {};
@@ -345,6 +358,7 @@ export class GameScene extends Phaser.Scene {
     }
     // на обоих фонах деревни нарисованный огонь стёрт, горит анимация из кадров Димы
     this.campfire?.setVisible(os.campfire === 'lit' || os.house === 'repaired');
+    this.updateMusic(this.loc === 'village' && os.house === 'repaired');
     if (this.building && this.loc === 'village') this.building.setTexture(os.house === 'repaired' ? 'houseFixed' : 'houseBroken');
     const fixed = os.gate === 'repaired';
     for (const o of this.layer) {
