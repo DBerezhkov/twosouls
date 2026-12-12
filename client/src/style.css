@@ -43,6 +43,10 @@ kbd { font-size: 10px; opacity: .7; }
 .art.main .worlds { display: flex; flex-direction: column; gap: 0.4cqw; }
 .art.main .world { display: flex; gap: 0.8cqw; align-items: baseline; text-align: left; font-size: 1.1cqw; padding: 0.3cqw 0.7cqw; }
 .world span { flex: 1; } .world small { opacity: .7; }
+.art.main .wrow { display: flex; gap: 0.4cqw; } .art.main .wrow .world { flex: 1; min-width: 0; }
+.art.main .del { flex: none; min-width: 2.4cqw; padding: 0 0.6cqw; font-size: 1.5cqw; line-height: 1; background: linear-gradient(#8e4f22, #5e2e0e); border: 0.15cqw solid #c9913a; }
+.art.main .del:hover { background: linear-gradient(#b04a3a, #7d2a20); }
+.art.main .del.sure { font-size: 1cqw; background: linear-gradient(#b04a3a, #7d2a20); }
 /* выбор героев и настройки на пустой картинке */
 .art.lobby h2 { margin: 0; font-size: 3.4cqw; color: #5a2e10; text-shadow: 0 0.15cqw 0 #fff3cf; }
 .art.lobby p { margin: 0; }

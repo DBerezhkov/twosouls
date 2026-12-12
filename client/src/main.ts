@@ -64,6 +64,12 @@ async function showMenu(msg = '') {
     if (!(await needName())) return;
     enterWorld(b.dataset.world!);
   }));
+  // крестик: первый щелчок спрашивает «Удалить?», второй убирает игру из списка
+  el.querySelectorAll<HTMLElement>('[data-del]').forEach(b => b.addEventListener('click', async () => {
+    if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = 'Удалить?'; return; }
+    const r = await call('hideWorld', { id: b.dataset.del });
+    showMenu(r.error ?? '');
+  }));
   el.querySelector('#settings')!.addEventListener('click', showSettings);
 }
 
@@ -71,7 +77,8 @@ function worldCard(w: WorldSummary) {
   const who = w.levels.length
     ? w.levels.map(l => `${esc(l.name)}: ${CLASSES[l.cls as ClassId]?.name ?? ''}, ур. ${l.level}`).join(' · ')
     : `${esc(w.me)}${w.partner ? ' и ' + esc(w.partner) : ', ждём напарника'}`;
-  return `<button class="world" data-world="${w.id}"><b>${w.started ? `День ${w.day}` : 'Лобби'}</b> <span>${who}</span><small>код ${w.code}</small></button>`;
+  return `<div class="wrow"><button class="world" data-world="${w.id}"><b>${w.started ? `День ${w.day}` : 'Лобби'}</b> <span>${who}</span><small>код ${w.code}</small></button>`
+    + `<button class="del" data-del="${w.id}" title="Удалить из списка">×</button></div>`;
 }
 
 function showSettings() {

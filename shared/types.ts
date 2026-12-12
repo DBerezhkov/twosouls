@@ -31,7 +31,8 @@ export interface WorldSave {
   savedAt: number;
 }
 
-export interface Member { token: string; slot: number; name: string; cls?: ClassId; gender?: Gender; ready: boolean }
+export interface Member { token: string; slot: number; name: string; cls?: ClassId; gender?: Gender; ready: boolean;
+  hidden?: boolean } // hidden: игрок убрал мир из своего списка (крестик в меню), у напарника он остаётся
 
 export interface ChatMsg { slot: number; name: string; text: string; at: number }
 

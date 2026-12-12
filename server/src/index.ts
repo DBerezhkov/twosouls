@@ -85,7 +85,18 @@ io.on('connection', (socket) => {
     if (!okToken(d?.token)) return ack?.({ error: 'bad token' });
     sess().token = d.token;
     sess().name = cleanName(d.name);
-    ack?.({ worlds: worldsOf(d.token).map(w => summary(w, d.token)).sort((a, b) => b.day - a.day) });
+    ack?.({ worlds: worldsOf(d.token).filter(w => !w.meta.members.find(m => m.token === d.token)!.hidden)
+      .map(w => summary(w, d.token)).sort((a, b) => b.day - a.day) });
+  });
+
+  // крестик у сохранённой игры: мир пропадает только из списка этого игрока, прогресс напарника не трогаем
+  socket.on('hideWorld', (d: { id: string }, ack?: (r: unknown) => void) => {
+    const wf = getWorld(String(d?.id ?? ''));
+    const me = wf?.meta.members.find(m => m.token === sess().token);
+    if (!wf || !me) return ack?.({ error: 'Мир не найден' });
+    me.hidden = true;
+    writeWorld(wf);
+    ack?.({ ok: true });
   });
 
   socket.on('createWorld', (_d: unknown, ack?: (r: unknown) => void) => {
@@ -104,7 +115,8 @@ io.on('connection', (socket) => {
     if (!s.token) return ack?.({ error: 'Нет профиля' });
     const wf = findByCode(String(d?.code ?? ''));
     if (!wf) return ack?.({ error: 'Мир с таким кодом не найден' });
-    if (wf.meta.members.some(m => m.token === s.token)) return ack?.({ id: wf.meta.id });
+    const was = wf.meta.members.find(m => m.token === s.token);
+    if (was) { if (was.hidden) { delete was.hidden; writeWorld(wf); } return ack?.({ id: wf.meta.id }); } // вернулся по коду - мир снова в списке
     if (wf.meta.members.length >= 2) return ack?.({ error: 'В этом мире уже двое игроков' });
     wf.meta.members.push({ token: s.token, slot: 1, name: s.name, ready: false });
     writeWorld(wf);
