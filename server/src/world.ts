@@ -1,7 +1,7 @@
 // Живой мир одной пары игроков. Сервер - единственный источник правды по бою, опыту, луту и заданиям.
 import type { Server, Socket } from 'socket.io';
 import {
-  ABILITIES, CLASSES, CLASS_SLOTS, EQUIPMENT, FISH_BITE_MAX, FISH_BITE_MIN, FISH_HOOK_WINDOW, FISH_TABLE,
+  ABILITIES, CLASSES, CLASS_SLOTS, EQUIPMENT, FISH_BITE_MAX, FISH_BITE_MIN, FISH_CATCH_CHANCE, FISH_TABLE, FISH_XP,
   ITEMS, KO_HOME_HP_PCT, MEAT_COOLDOWN, MEAT_HEAL_PCT, MONSTERS, RECONNECT_GRACE_MS, REVIVE_HP_PCT, SNAPSHOT_MS,
   TICK_MS, TIER_MULT, TILE, xpLevelFactor, xpToNext, type ItemId, type MonsterDef, type MonsterKind, type SlotId,
 } from '../../shared/config.ts';
@@ -23,7 +23,7 @@ interface PState extends PlayerSave {
   attackTarget: string | null;
   cds: Record<string, number>;
   sleepReady: boolean;
-  fishing: null | { spot: string; phase: 'idle' | 'wait' | 'bite'; biteAt: number; hookUntil: number };
+  fishing: null | { spot: string; phase: 'idle' | 'wait'; biteAt: number };
   downedAt: number;
 }
 
@@ -363,10 +363,9 @@ export class WorldRuntime {
       case 'fishSpot': {
         if (!this.w.flags.fishing) return this.toast(p, 'Сначала поговорите с рыбаком');
         for (const q of this.players.values()) if (q !== p && q.fishing?.spot === o.id) return this.toast(p, 'Это место занято');
-        p.fishing = { spot: o.id, phase: 'idle', biteAt: 0, hookUntil: 0 };
-        p.pose = 'fish'; p.x = o.x; p.y = o.y; p.moving = false; p.attackTarget = null;
+        p.fishing = { spot: o.id, phase: 'idle', biteAt: 0 };
+        p.pose = 'fish'; p.moving = false; p.attackTarget = null; // стоит там же, где начал, только смотрит на воду
         p.dir = this.waterDir(getMap(p.loc), o.tx, o.ty);
-        p.socket?.emit('correct', { x: p.x, y: p.y });
         p.socket?.emit('tutorial', 'fishing');
         return;
       }
@@ -570,7 +569,7 @@ export class WorldRuntime {
     if (p && p.pose === 'downed') this.knockHome(p);
   }
 
-  onFish(slot: number, action: 'cast' | 'hook' | 'stop') {
+  onFish(slot: number, action: 'cast' | 'stop') {
     const p = this.players.get(slot);
     if (!p || !p.fishing) return;
     const f = p.fishing;
@@ -580,22 +579,21 @@ export class WorldRuntime {
       f.phase = 'wait'; f.biteAt = now + rand(FISH_BITE_MIN, FISH_BITE_MAX);
       return;
     }
-    if (action === 'hook') {
-      if (f.phase === 'bite' && now <= f.hookUntil) {
-        const total = FISH_TABLE.reduce((a, b) => a + b.weight, 0);
-        let r = Math.random() * total;
-        let fish = FISH_TABLE[0];
-        for (const e of FISH_TABLE) { if ((r -= e.weight) < 0) { fish = e; break; } }
-        p.inventory[fish.item] = (p.inventory[fish.item] ?? 0) + 1;
-        f.phase = 'idle';
-        this.fx({ type: 'catch', slot, item: fish.item, name: ITEMS[fish.item].name }, p.loc);
-        this.grantXp(p, fish.xp);
-        this.sendMe(p);
-      } else if (f.phase === 'wait') {
-        f.phase = 'idle';
-        this.toast(p, 'Рано! Рыба испугалась');
-      }
-    }
+  }
+
+  /** Заброс закончился: рыба ловится сама, 50 на 50; опыт за каждый заброс одинаковый, с рыбой или без. */
+  private finishCast(p: PState) {
+    p.fishing!.phase = 'idle';
+    if (Math.random() < FISH_CATCH_CHANCE) {
+      const total = FISH_TABLE.reduce((a, b) => a + b.weight, 0);
+      let r = Math.random() * total;
+      let fish = FISH_TABLE[0];
+      for (const e of FISH_TABLE) { if ((r -= e.weight) < 0) { fish = e; break; } }
+      p.inventory[fish.item] = (p.inventory[fish.item] ?? 0) + 1;
+      this.fx({ type: 'catch', slot: p.slot, item: fish.item, name: ITEMS[fish.item].name }, p.loc);
+    } else this.fx({ type: 'miss', slot: p.slot }, p.loc);
+    this.grantXp(p, FISH_XP);
+    this.sendMe(p);
   }
 
   onChat(slot: number, text: string) {
@@ -1011,16 +1009,7 @@ export class WorldRuntime {
         }
       }
       // рыбалка
-      const f = p.fishing;
-      if (f) {
-        if (f.phase === 'wait' && now >= f.biteAt) {
-          f.phase = 'bite'; f.hookUntil = now + FISH_HOOK_WINDOW;
-          this.fx({ type: 'bite', slot: p.slot }, p.loc);
-        } else if (f.phase === 'bite' && now > f.hookUntil) {
-          f.phase = 'idle';
-          this.fx({ type: 'miss', slot: p.slot }, p.loc);
-        }
-      }
+      if (p.fishing?.phase === 'wait' && now >= p.fishing.biteAt) this.finishCast(p);
       // без сознания и некому поднять
       if (p.pose === 'downed' && now - p.downedAt > 2500) {
         const helper = [...this.players.values()].some(q => q !== p && q.socket && q.loc === p.loc && q.pose !== 'downed');

@@ -698,14 +698,12 @@ export class GameScene extends Phaser.Scene {
     const label = pl.status === 'reconnecting' ? `${pl.name} (нет связи)` : pl.pose === 'downed' ? `${pl.name} - без сознания` : pl.name;
     v.label?.setPosition(v.x, v.y - 46 * HERO_K).setDepth(1e6).setText(label).setAlpha(1).setColor(pl.slot === S.slot ? '#fff6c0' : '#ffffff');
     // поплавок
-    if (pl.pose === 'fish' && pl.fishSpot && (pl.fishPhase === 'wait' || pl.fishPhase === 'bite')) {
+    if (pl.pose === 'fish' && pl.fishSpot && pl.fishPhase === 'wait') {
       const o = this.map.objects.find(o => o.id === pl.fishSpot);
       if (o) {
         const d = this.waterOffset(o);
         const bx = o.x + d.x, by = o.y + d.y;
-        const bite = pl.fishPhase === 'bite';
-        const off = bite ? Math.sin(t * 30) * 3 + 2 : Math.sin(t * 2.5) * 1;
-        if (bite) v.extra.lineStyle(1.5, 0xffffff, 0.7).strokeEllipse(bx, by + 2, 22 + Math.sin(t * 10) * 6, 9);
+        const off = Math.sin(t * 2.5) * 1;
         v.extra.fillStyle(0xffffff).fillCircle(bx, by + off - 2, 3);
         v.extra.fillStyle(0xe03030).fillCircle(bx, by + off - 4, 3);
         v.extra.setDepth(-8000);
@@ -842,10 +840,6 @@ export class GameScene extends Phaser.Scene {
         sfx('collect');
         return;
       }
-      case 'bite': {
-        if (f.slot === S.slot) { sfx('bite'); this.hud.toast('Клюёт! Подсекайте!'); }
-        return;
-      }
       case 'catch': {
         const tp = this.posOf(`p${f.slot}`);
         if (tp) this.floatText(tp.x, tp.y - 60, `Поймал: ${f.name}!`, '#a0e8ff', 14);
@@ -885,7 +879,6 @@ export class GameScene extends Phaser.Scene {
     if (mine.pose === 'sleep') return this.hud.setContext('Встать', () => socketEmit('wake'));
     if (mine.pose === 'downed') return this.hud.setContext(null);
     if (mine.pose === 'fish') {
-      if (mine.fishPhase === 'bite') return this.hud.setContext('Подсечь!', () => socketEmit('fish', { action: 'hook' }));
       if (mine.fishPhase === 'wait') return this.hud.setContext('Смотать удочку', () => socketEmit('fish', { action: 'stop' }));
       return this.hud.setContext('Забросить', () => socketEmit('fish', { action: 'cast' }));
     }

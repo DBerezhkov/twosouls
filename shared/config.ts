@@ -88,14 +88,15 @@ export const MEAT_COOLDOWN = 5000;
 export const REVIVE_HP_PCT = 0.3;
 export const KO_HOME_HP_PCT = 0.2;
 
-export const FISH_TABLE: { item: ItemId; weight: number; xp: number }[] = [
-  { item: 'fish_perch',   weight: 50, xp: 1 },
-  { item: 'fish_crucian', weight: 35, xp: 2 },
-  { item: 'fish_pike',    weight: 15, xp: 3 },
+export const FISH_TABLE: { item: ItemId; weight: number }[] = [
+  { item: 'fish_perch',   weight: 50 },
+  { item: 'fish_crucian', weight: 35 },
+  { item: 'fish_pike',    weight: 15 },
 ];
 export const FISH_BITE_MIN = 3000;
 export const FISH_BITE_MAX = 9000;
-export const FISH_HOOK_WINDOW = 1400;
+export const FISH_CATCH_CHANCE = 0.5; // рыба ловится сама, подсекать не нужно
+export const FISH_XP = 1;             // опыт за каждый заброс, с уловом или без, на любом уровне
 
 export type MonsterKind = 'rat' | 'deer' | 'slime' | 'crab' | 'goblin';
 export interface MonsterDef {

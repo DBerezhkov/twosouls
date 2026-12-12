@@ -188,7 +188,7 @@ io.on('connection', (socket) => {
   on('wake', (r, s) => r.onWake(s));
   on<{ slot: number }>('revive', (r, s, d) => r.onRevive(s, Number(d?.slot)));
   on('goHome', (r, s) => r.onGoHome(s));
-  on<{ action: 'cast' | 'hook' | 'stop' }>('fish', (r, s, d) => r.onFish(s, d?.action));
+  on<{ action: 'cast' | 'stop' }>('fish', (r, s, d) => r.onFish(s, d?.action));
   on<{ text: string }>('chat', (r, s, d) => r.onChat(s, d?.text));
   on<unknown>('rtc', (r, s, d) => r.onRtc(s, d));
   on('leave', (r, s) => { sess().inGame = false; r.remove(s); });

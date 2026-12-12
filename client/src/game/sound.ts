@@ -32,7 +32,6 @@ export function sfx(name: string) {
     case 'heal': tone(520, 0.15, 'sine', 0.15, 300); tone(780, 0.2, 'sine', 0.1, 200, 0.1); break;
     case 'level': [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.22, 'triangle', 0.15, 0, i * 0.1)); break;
     case 'collect': tone(660, 0.07, 'triangle', 0.12); tone(990, 0.09, 'triangle', 0.1, 0, 0.06); break;
-    case 'bite': tone(880, 0.08, 'square', 0.15); tone(880, 0.08, 'square', 0.15, 0, 0.14); break;
     case 'catch': tone(400, 0.1, 'sine', 0.15, 400); tone(900, 0.2, 'triangle', 0.12, 0, 0.1); break;
     case 'chat': tone(740, 0.06, 'sine', 0.08); break;
     case 'quest': [392, 523, 659].forEach((f, i) => tone(f, 0.3, 'triangle', 0.14, 0, i * 0.12)); break;

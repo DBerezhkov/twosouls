@@ -271,18 +271,33 @@ async function main() {
   await waitFor(() => A.world!.flags.lakeFreed, 5000, 'озеро свободно');
   check(true, 'озеро освобождено');
   if (A.loc !== 'lake') { await A.travel('village').catch(() => 0); await A.travel('lake'); }
+  if (B.loc !== 'lake') { await B.travel('village').catch(() => 0); await B.travel('lake'); } // мог потерять сознание в бою и проснуться дома
   await A.use('fisherman');
   await waitFor(() => A.world!.flags.fishing, 2000, 'рыбалка');
   check(!A.world!.quest, 'вторая миссия выполнена, рыбалка открыта');
   const spot = getMap('lake').objects.find(o => o.kind === 'fishSpot')!;
-  await A.use(spot.id);
-  A.clear();
-  A.emit('fish', { action: 'cast' });
-  await waitFor(() => A.had('fx', f => f.type === 'bite'), 12000, 'поклёвка');
-  A.emit('fish', { action: 'hook' });
-  await waitFor(() => A.had('fx', f => f.type === 'catch'), 2000, 'улов');
-  const fishN = Object.keys(A.me!.inventory).filter(k => k.startsWith('fish_')).length;
-  check(fishN === 1, 'поймана рыба: ' + A.events.find(e => e.ev === 'fx' && e.d.type === 'catch')!.d.name);
+  // встаём на причал рядом с местом и начинаем рыбачить оттуда: герой не должен переехать на место
+  const lm = getMap('lake');
+  const [ntx, nty] = [[-1, 0], [1, 0], [0, -1], [0, 1]].map(([dx, dy]) => [spot.tx + dx, spot.ty + dy]).find(([x, y]) => !lm.blocked[y][x])!;
+  await A.walkTo(ntx * 32 + 16, nty * 32 + 16);
+  A.emit('interact', { id: spot.id });
+  await waitFor(() => A.snap!.players.find(q => q.slot === A.slot)!.pose === 'fish', 2000, 'встал рыбачить');
+  const meFish = A.snap!.players.find(q => q.slot === A.slot)!;
+  check(meFish.x === ntx * 32 + 16 && meFish.y === nty * 32 + 16, 'рыбачит там, где стоял, а не над водой');
+  const meNow = () => A.snap!.players.find(q => q.slot === A.slot)!;
+  // рыба ловится сама, 50 на 50, за каждый заброс 1 опыт: забрасываем, пока не попадётся
+  let casts = 0, fishN = 0;
+  while (fishN === 0 && casts < 12) {
+    const xp0 = meNow().xp, lvl0 = meNow().level;
+    A.clear();
+    A.emit('fish', { action: 'cast' });
+    casts++;
+    await waitFor(() => A.had('fx', f => f.type === 'catch' || f.type === 'miss'), 12000, 'заброс закончился');
+    await waitFor(() => meNow().xp !== xp0 || meNow().level !== lvl0, 2000, 'опыт за заброс');
+    check(meNow().level !== lvl0 || meNow().xp === xp0 + 1, `заброс ${casts}: +1 опыт`);
+    fishN = Object.keys(A.me!.inventory).filter(k => k.startsWith('fish_')).length;
+  }
+  check(fishN === 1, `поймана рыба за ${casts} забр.: ` + A.events.find(e => e.ev === 'fx' && e.d.type === 'catch')?.d.name);
   await B.use(spot.id);
   check(B.had('toast', t => t === 'Это место занято'), 'занятое место недоступно второму');
 

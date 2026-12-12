@@ -67,7 +67,7 @@ export interface PlayerPub {
   pose: Pose;
   status: 'online' | 'reconnecting' | 'offline';
   equip: Partial<Record<SlotId, number>>; // слот -> ступень (если надето)
-  fishPhase?: 'wait' | 'bite' | 'idle';
+  fishPhase?: 'wait' | 'idle';
   fishSpot?: string;
   sleepReady: boolean;
 }
@@ -113,7 +113,6 @@ export type Fx =
   | { type: 'campfireLit' }
   | { type: 'repair'; id: string }
   | { type: 'collect'; id: string; by: number }
-  | { type: 'bite'; slot: number }
   | { type: 'catch'; slot: number; item: string; name: string }
   | { type: 'miss'; slot: number }
   | { type: 'eat'; slot: number }
