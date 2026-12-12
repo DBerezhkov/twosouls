@@ -1,108 +1,86 @@
 # Собирает атласы героев из листов ChatGPT (assets/source/heroes/*.png) в client/public/assets/heroes/*.png
 # и пишет размеры кадров в client/src/game/heroes.gen.ts.
-# Атлас: строка = комплект*4 + направление (0 вниз, 1 вправо, 2 вверх, 3 влево), столбец = кадр.
-# Кадры воина: стойка, шаг, шаг, замах мечом, выпад, блок щитом, удар щитом. Волшебника: стойка, шаг, шаг, замах, магия.
+# Лист: сетка 7x4, строки: вниз, вверх, влево, вправо; столбцы: стойка, 4 шага, удар (меч/магия), щит/жест.
+# Атлас: 4 строки (0 вниз, 1 вправо, 2 вверх, 3 влево), 7 кадров в строке.
+# Кадр уменьшаем так, чтобы герой в стойке был ростом STAND_H.
 # Точка привязки кадра: низ по центру (ноги), по x - центр головы.
 import json, os
-from collections import deque
 import numpy as np
 from PIL import Image
+import cv2
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'assets/source/heroes')
 OUT = os.path.join(ROOT, 'client/public/assets/heroes')
-# строки листа по комплектам: [вниз, вправо, вверх, влево или None]
-LAYOUT = {
-    'knight_m': [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11], [12, 13, 14, 15]],
-    'knight_f': [[0, 1, 2, 3], [4, 5, 6, None], [7, 8, 9, 10], [11, 12, 13, None]],
-    'mage_m':   [[0, 1, 2, 3], [4, 5, 6, None], [7, 8, 9, None], [10, 11, 12, None]],  # 13-я строка обрезана снизу
-    'mage_f':   [[0, 1, 2, 3], [4, 5, 6, None], [7, 8, 9, None], [10, 11, 12, None]],
-}
+HEROES = ['knight_m', 'knight_f', 'mage_m', 'mage_f']
+# порог прозрачности: у листа воина полупрозрачный серый фон, у остальных лёгкая дымка
+ALPHA = {'knight_m': 235}
+COLS, ROWS = 7, 4
+SRC_ROW = [0, 3, 1, 2]  # строка атласа (вниз, вправо, вверх, влево) -> строка листа
+STAND_H = 90
 PAD = 4
 
-def runs(v):
-    r, s = [], None
-    for i, x in enumerate(v):
-        if x and s is None: s = i
-        if not x and s is not None: r.append((s, i)); s = None
-    if s is not None: r.append((s, len(v)))
-    return r
-
-def grid(a):
-    cols = runs(a.sum(0) > 0)
-    sm = np.convolve(a.sum(1).astype(float), np.ones(5) / 5, 'same')
-    cuts, y = [0], 60
-    while y < len(sm):
-        w = sm[y:y + 60]
-        if len(w) == 0: break
-        m = y + int(np.argmin(w))
-        if sm[m] < 0.25 * sm[max(0, m - 60):m + 60].max() or sm[m] == 0: cuts.append(m); y = m + 70
-        else: y += 20
-    cuts.append(len(sm))
-    rows = [(cuts[i], cuts[i + 1]) for i in range(len(cuts) - 1) if a[cuts[i]:cuts[i + 1]].sum() > 2000]
-    return cols, rows
-
-def clean(cell):
-    """Оставить персонажа (крупнейшую связную область) и мелочь рядом с ним; обрывки соседних строк убрать."""
-    al = cell[:, :, 3] > 40
-    H, W = al.shape
-    lab = np.zeros((H, W), int); best = (0, 0); k = 0
-    for y in range(H):
-        for x in range(W):
-            if al[y, x] and not lab[y, x]:
-                k += 1; q = deque([(y, x)]); lab[y, x] = k; n = 0
-                while q:
-                    cy, cx = q.popleft(); n += 1
-                    for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                        ny, nx = cy + dy, cx + dx
-                        if 0 <= ny < H and 0 <= nx < W and al[ny, nx] and not lab[ny, nx]:
-                            lab[ny, nx] = k; q.append((ny, nx))
-                if n > best[1]: best = (k, n)
-    keep = lab == best[0]
-    ys, xs = np.nonzero(keep)
-    near = np.zeros_like(keep)
-    near[max(0, ys.min() - 4):ys.max() + 3, max(0, xs.min() - 30):xs.max() + 31] = True
-    out = cell.copy()
-    out[~(keep | ((lab > 0) & near))] = 0
+def split_row(strip, th):
+    """Разрезать строку листа на COLS кадров: тела = 7 крупнейших областей слева направо,
+    остальные куски (вспышка магии, след меча) достаются ближайшему телу, даже если залезли в соседнюю клетку."""
+    strip = strip.copy()
+    strip[strip[:, :, 3] < th] = 0
+    al = strip[:, :, 3] > 0
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(al.astype(np.uint8), connectivity=4)
+    n -= 1
+    sizes = stats[:, cv2.CC_STAT_AREA].copy(); sizes[0] = 0
+    xspan = lambda i: (stats[i, cv2.CC_STAT_LEFT], stats[i, cv2.CC_STAT_LEFT] + stats[i, cv2.CC_STAT_WIDTH])
+    bodies = sorted(np.argsort(sizes)[::-1][:COLS], key=lambda i: stats[i, cv2.CC_STAT_LEFT])  # 7 крупнейших слева направо
+    owner = {b: c for c, b in enumerate(bodies)}
+    for i in range(1, n + 1):
+        if i in owner or sizes[i] < 40: continue  # мелкие крошки дымки убираем
+        x0, x1 = xspan(i)
+        def gap(c):
+            b0, b1 = xspan(bodies[c])
+            return max(0, b0 - x1, x0 - b1)
+        owner[i] = min(range(COLS), key=gap)
+    out = []
+    for c in range(COLS):
+        keep = np.isin(lab, [i for i, o in owner.items() if o == c])
+        ys, xs = np.nonzero(keep)
+        x0, x1 = xs.min(), xs.max() + 1
+        cell = strip[:, x0:x1].copy(); cell[~keep[:, x0:x1]] = 0
+        out.append((cell, lab[:, x0:x1] == bodies[c]))
     return out
 
 meta = {}
-for hero, tiers in LAYOUT.items():
+for hero in HEROES:
     im = np.array(Image.open(os.path.join(SRC, hero + '.png')).convert('RGBA'))
-    cols, rows = grid(im[:, :, 3] > 40)
-    frames = {}  # (строка листа, столбец) -> (картинка, ax, низ)
-    for ri, (y0, y1) in enumerate(rows):
-        cells = []
-        for ci, (x0, x1) in enumerate(cols):
-            cell = clean(im[y0:y1, max(0, x0 - 6):x1 + 6])
-            al = cell[:, :, 3] > 40
-            ys, xs = np.nonzero(al)
+    H, W = im.shape[:2]
+    ch0 = H / ROWS
+    cells, heights = {}, []
+    for r in range(ROWS):
+        for c, (cell, body) in enumerate(split_row(im[round(r * ch0):round((r + 1) * ch0)], ALPHA.get(hero, 120))):
+            ys, xs = np.nonzero(body)
             top, bot = ys.min(), ys.max()
-            hy, hx = np.nonzero(al[top:top + int((bot - top) * 0.4)])
-            cells.append((cell, hx.mean(), bot))
-        base = int(np.median([c[2] for c in cells]))  # у всех кадров строки общий уровень земли
-        for ci, (cell, ax, _) in enumerate(cells): frames[(ri, ci)] = (cell, ax, base)
-    nc = len(cols)
+            if c == 0: heights.append(bot - top)
+            _, hx = np.nonzero(body[top:top + int((bot - top) * 0.35)])
+            cells[(r, c)] = (cell, hx.mean(), bot)
+    k = STAND_H / float(np.median(heights))
+    base = {r: int(np.median([cells[(r, c)][2] for c in range(COLS)])) for r in range(ROWS)}  # общий уровень земли строки
     L = R = U = 0
-    for cell, ax, base in frames.values():
-        L = max(L, ax); R = max(R, cell.shape[1] - ax); U = max(U, base)
-    half = int(max(L, R)) + PAD
-    cw, ch = half * 2, int(U) + PAD * 2
-    atlas = Image.new('RGBA', (cw * nc, ch * 16), (0, 0, 0, 0))
-    for t, dirs in enumerate(tiers):
-        for d in range(4):
-            src_row, mirror = dirs[d], False
-            if src_row is None: src_row, mirror = dirs[1], True  # нет взгляда влево: зеркалим правый
-            for c in range(nc):
-                cell, ax, base = frames[(src_row, c)]
-                fr = Image.fromarray(cell)
-                if mirror: fr = fr.transpose(Image.FLIP_LEFT_RIGHT); ax = cell.shape[1] - ax
-                atlas.alpha_composite(fr, (int(c * cw + half - ax), int((t * 4 + d) * ch + ch - PAD - base)))
+    for (r, c), (cell, ax, _) in cells.items():
+        L = max(L, ax); R = max(R, cell.shape[1] - ax); U = max(U, base[r])
+    half = int(max(L, R) * k) + PAD
+    cw, ch = half * 2, int(U * k) + PAD * 2
+    atlas = Image.new('RGBA', (cw * COLS, ch * 4), (0, 0, 0, 0))
+    for d in range(4):
+        r = SRC_ROW[d]
+        for c in range(COLS):
+            cell, ax, _ = cells[(r, c)]
+            fr = Image.fromarray(cell)
+            fr = fr.resize((round(fr.width * k), round(fr.height * k)), Image.LANCZOS)
+            atlas.alpha_composite(fr, (int(c * cw + half - ax * k), int(d * ch + ch - PAD - base[r] * k)))
     atlas.save(os.path.join(OUT, hero + '.png'), optimize=True)
-    meta[hero] = {'w': cw, 'h': ch, 'cols': nc, 'foot': PAD}
-    print(hero, 'кадр', cw, 'x', ch, 'кадров в строке', nc)
+    meta[hero] = {'w': cw, 'h': ch, 'cols': COLS, 'foot': PAD}
+    print(hero, 'кадр', cw, 'x', ch, 'масштаб', round(k, 3))
 
 ts = ('// Сгенерировано tools/hero_sheets.py, руками не править.\n'
-      '// Атлас героя: строка = комплект*4 + направление (0 вниз, 1 вправо, 2 вверх, 3 влево), столбец = кадр.\n'
+      '// Атлас героя: строка = направление (0 вниз, 1 вправо, 2 вверх, 3 влево), столбец = кадр.\n'
       f'export const HERO_SHEETS: Record<string, {{ w: number; h: number; cols: number; foot: number }}> = {json.dumps(meta)};\n')
 open(os.path.join(ROOT, 'client/src/game/heroes.gen.ts'), 'w').write(ts)

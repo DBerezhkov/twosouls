@@ -7,7 +7,7 @@ import {
 } from '../../../shared/maps.ts';
 import type { Fx, MonsterPub, PlayerPub } from '../../../shared/types.ts';
 import { drawFisherman, drawGroundTile, drawMonster, drawObject, drawSleeper, OBJ_SIZE, type ObjArt } from './art.ts';
-import { F, HERO_K, HERO_SCALE, hasRun, heroFrame, heroKey, heroTier, heroUrl, runKey, runSheetOf, runUrl, sheetOf } from './heroSprites.ts';
+import { F, HERO_K, HERO_SCALE, heroFrame, heroKey, heroUrl, sheetOf } from './heroSprites.ts';
 import { GfxPainter } from './painter.ts';
 import { S } from './state.ts';
 import { sfx } from './sound.ts';
@@ -97,8 +97,6 @@ export class GameScene extends Phaser.Scene {
     for (const cls of ['knight', 'mage'] as const) for (const g of ['m', 'f'] as const) {
       const s = sheetOf(cls, g);
       this.load.spritesheet(heroKey(cls, g), heroUrl(cls, g), { frameWidth: s.w, frameHeight: s.h });
-      const r = runSheetOf(cls, g);
-      if (r) this.load.spritesheet(runKey(cls, g), runUrl(cls, g), { frameWidth: r.w, frameHeight: r.h });
     }
     for (const k of [...TRASH_IMG, ...MATERIAL_IMG]) this.load.image(k, `assets/props/${k}.png`);
     this.load.spritesheet('fireAnim', 'assets/props/fire_anim.png', { frameWidth: 130, frameHeight: 153 });
@@ -637,8 +635,7 @@ export class GameScene extends Phaser.Scene {
     const sh = sheetOf(pl.cls, pl.gender);
     if (!v.spr) v.spr = this.add.sprite(v.x, v.y, heroKey(pl.cls, pl.gender)).setScale(HERO_SCALE);
     const spr = v.spr;
-    const tier = heroTier(pl.cls, pl.equip);
-    const frame = (dir: number, col: number) => heroFrame(pl.cls, pl.gender, tier, dir, col);
+    const frame = (dir: number, col: number) => heroFrame(pl.cls, pl.gender, dir, col);
     if (spr.texture.key !== heroKey(pl.cls, pl.gender)) spr.setTexture(heroKey(pl.cls, pl.gender));
     spr.setOrigin(0.5, (sh.h - sh.foot) / sh.h).setRotation(0).setAlpha(1).setVisible(true).setCrop();
     spr.setPosition(v.x, v.y).setDepth(v.y);
@@ -664,14 +661,11 @@ export class GameScene extends Phaser.Scene {
     } else if (pl.pose === 'sit') { // стойка без ног и чуть ниже: сидит
       spr.setFrame(frame(0, F.idle)).setCrop(0, 0, sh.w, sh.h - sh.foot - 22);
       spr.setY(v.y + 22 * HERO_SCALE - 4 * HERO_K);
-    } else if (atk >= 0 && atk <= 1) { // удар: замах и выпад (у щита - блок и толчок)
-      const [a, b] = v.atkKind === 'bash' ? [F.guard, F.bash] : [F.swing, F.thrust];
+    } else if (atk >= 0 && atk <= 1) { // удар мечом, удар щитом, магия: жест и вспышка
+      const [a, b] = v.atkKind === 'bash' ? [F.extra, F.extra] : v.atkKind === 'cast' ? [F.extra, F.attack] : [F.attack, F.attack];
       spr.setFrame(frame(v.dir, atk < 0.45 ? a : b));
-    } else if (v.moving && pl.pose !== 'downed' && hasRun(pl.cls, pl.gender, tier)) { // бег из отдельного листа
-      const rs = runSheetOf(pl.cls, pl.gender);
-      spr.setTexture(runKey(pl.cls, pl.gender), v.dir * rs.cols + Math.floor(t * 12) % rs.cols).setOrigin(0.5, (rs.h - rs.foot) / rs.h);
     } else if (v.moving && pl.pose !== 'downed') {
-      spr.setFrame(frame(v.dir, [F.step1, F.idle, F.step2, F.idle][Math.floor(t * 7) % 4]));
+      spr.setFrame(frame(v.dir, F.walk[Math.floor(t * 9) % F.walk.length]));
     } else spr.setFrame(frame(pl.pose === 'downed' ? 0 : v.dir, F.idle));
     if (pl.pose === 'downed') { spr.setRotation(-Math.PI / 2).setAlpha(0.75).setPosition(v.x - 14 * HERO_K, v.y - 4 * HERO_K); }
     if (now - v.flashAt < 160) spr.setAlpha(0.45);

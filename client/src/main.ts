@@ -46,7 +46,7 @@ async function showMenu(msg = '') {
       </div>
     </div>`));
   const heroes = el.querySelector('.heroes')!;
-  for (const [c, g] of [['knight', 'm'], ['mage', 'f'], ['mage', 'm'], ['knight', 'f']] as [ClassId, Gender][]) heroes.appendChild(heroFrontCanvas(c, g, 1, 1.7));
+  for (const [c, g] of [['knight', 'm'], ['mage', 'f'], ['mage', 'm'], ['knight', 'f']] as [ClassId, Gender][]) heroes.appendChild(heroFrontCanvas(c, g, 1.7));
   const nameInput = el.querySelector<HTMLInputElement>('#name')!;
   const needName = async () => {
     const n = nameInput.value.trim();
@@ -154,7 +154,7 @@ function renderLobby(st: LobbyState) {
       const card = h(`<button class="pick ${sel ? 'sel' : ''}" ${taken ? 'disabled' : ''}>
         <b>${CLASSES[cls].name}</b><small>${g === 'm' ? (cls === 'knight' ? 'рыцарь' : 'волшебник') : (cls === 'knight' ? 'воительница' : 'волшебница')}</small>
         ${taken ? '<i>занято</i>' : ''}</button>`);
-      card.insertBefore(heroFrontCanvas(cls, g, 1, 1.6), card.firstChild);
+      card.insertBefore(heroFrontCanvas(cls, g, 1.6), card.firstChild);
       card.addEventListener('click', () => socket.emit('lobbyPick', { cls, gender: g }));
       picks.appendChild(card);
     }
