@@ -8,6 +8,7 @@ import { SOLO_START, type ClassId, type Gender } from '../../shared/config.ts';
 import type { WorldFile } from '../../shared/types.ts';
 import { findByCode, getWorld, newCode, newId, worldsOf, writeWorld } from './store.ts';
 import { initialSave, WorldRuntime } from './world.ts';
+import { touchPlayer } from './players.ts';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const app = express();
@@ -85,6 +86,7 @@ io.on('connection', (socket) => {
     if (!okToken(d?.token)) return ack?.({ error: 'bad token' });
     sess().token = d.token;
     sess().name = cleanName(d.name);
+    touchPlayer(d.token, sess().name);
     ack?.({ worlds: worldsOf(d.token).filter(w => !w.meta.members.find(m => m.token === d.token)!.hidden)
       .map(w => summary(w, d.token)).sort((a, b) => b.day - a.day) });
   });

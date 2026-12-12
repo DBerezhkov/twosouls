@@ -5,7 +5,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import type { WorldFile } from '../../shared/types.ts';
 
-const DIR = path.resolve(process.env.DATA_DIR ?? 'data/worlds');
+export const DATA_ROOT = path.resolve(process.env.DATA_DIR ?? 'data');
+const DIR = path.join(DATA_ROOT, 'worlds');
 fs.mkdirSync(DIR, { recursive: true });
 
 const files = new Map<string, WorldFile>();
