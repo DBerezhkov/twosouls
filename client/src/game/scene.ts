@@ -8,6 +8,7 @@ import {
 import type { Fx, MonsterPub, PlayerPub } from '../../../shared/types.ts';
 import { drawFisherman, drawGroundTile, drawMonster, drawObject, drawSleeper, OBJ_SIZE, type ObjArt } from './art.ts';
 import { F, HERO_K, HERO_SCALE, heroFrame, heroKey, heroUrl, sheetOf } from './heroSprites.ts';
+import { HOUSE } from './house.gen.ts';
 import { GfxPainter } from './painter.ts';
 import { S } from './state.ts';
 import { sfx } from './sound.ts';
@@ -23,6 +24,7 @@ interface View {
   p: GfxPainter;
   extra: Phaser.GameObjects.Graphics; // полоска здоровья, поплавок, тень героя
   spr?: Phaser.GameObjects.Sprite; // спрайт героя
+  bed?: Phaser.GameObjects.Image; // кровать со спящим героем (дом)
   atkKind?: 'sword' | 'bash' | 'cast';
   label?: Phaser.GameObjects.Text;
   x: number; y: number; tx: number; ty: number;
@@ -99,6 +101,7 @@ export class GameScene extends Phaser.Scene {
       this.load.spritesheet(heroKey(cls, g), heroUrl(cls, g), { frameWidth: s.w, frameHeight: s.h });
     }
     for (const k of [...TRASH_IMG, ...MATERIAL_IMG]) this.load.image(k, `assets/props/${k}.png`);
+    for (const g of ['m', 'f']) this.load.image(`sleep_${g}`, `assets/house/sleep_${g}.png`);
     this.load.spritesheet('fireAnim', 'assets/props/fire_anim.png', { frameWidth: 130, frameHeight: 153 });
     for (const l of Object.values(LOCATIONS)) {
       for (const k of l.backdrop ?? []) if (!this.textures.exists(k)) this.load.image(k, `assets/${k}.jpg`);
@@ -238,6 +241,7 @@ export class GameScene extends Phaser.Scene {
         this.campfire.play('fireAnim');
         continue;
       }
+      if (backdrop && (o.kind === 'bed' || o.kind === 'sharedChest')) continue; // уже на картинке дома
       const artFn = OBJ_ART[o.kind];
       if (!artFn) continue;
       const by = o.kind === 'bed' ? o.y + TILE * 1.5 : o.y + TILE / 2;
@@ -376,7 +380,7 @@ export class GameScene extends Phaser.Scene {
       let cx = o.x, cy = o.y, rx = 20, ry = 22;
       if (o.kind === 'fisherman') { cy = o.y - 8; ry = 26; }
       if (o.kind === 'trash' || o.kind === 'material') { cy = o.y - 4; rx = 36; ry = 28; }
-      if (o.kind === 'bed') { cy = o.y + 10; ry = 30; }
+      if (o.kind === 'bed') { cx = o.x - 48; cy = o.slot ? o.y : o.y - 32; rx = 64; ry = 44; } // вся кровать на картинке дома
       if (o.kind === 'fishSpot') { const d = this.waterOffset(o); cx = o.x + d.x / 2; cy = o.y + d.y / 2; rx = 30; ry = 30; }
       const dx = Math.abs(wx - cx), dy = Math.abs(wy - cy);
       if (dx < rx && dy < ry && dx + dy < bd) { bd = dx + dy; best = o; }
@@ -586,7 +590,7 @@ export class GameScene extends Phaser.Scene {
     return v;
   }
 
-  private destroyView(v: View) { v.g.destroy(); v.extra.destroy(); v.label?.destroy(); v.spr?.destroy(); }
+  private destroyView(v: View) { v.g.destroy(); v.extra.destroy(); v.label?.destroy(); v.spr?.destroy(); v.bed?.destroy(); }
 
   private updateViews(t: number) {
     const snap = S.snap;
@@ -640,12 +644,21 @@ export class GameScene extends Phaser.Scene {
     spr.setOrigin(0.5, (sh.h - sh.foot) / sh.h).setRotation(0).setAlpha(1).setVisible(true).setCrop();
     spr.setPosition(v.x, v.y).setDepth(v.y);
 
-    if (pl.pose === 'sleep') { // одеяло кодом, сверху голова героя на подушке
-      const inBed = this.loc === 'house';
-      drawSleeper(v.p, t, inBed);
-      g.setPosition(v.x, v.y + (inBed ? 40 : 10)).setScale(HERO_K).setDepth(v.y + 40);
+    v.bed?.setVisible(false);
+    if (pl.pose === 'sleep' && this.loc === 'house') { // кровать со спящим из картинки Димы поверх кровати на фоне
+      const k = (this.map.w * TILE) / HOUSE.w, s = HOUSE.sleep[pl.gender];
+      const key = `sleep_${pl.gender}`;
+      if (!v.bed) v.bed = this.add.image(0, 0, key).setOrigin(0, 0);
+      v.bed.setTexture(key).setScale(k).setPosition(s.x * k, (s.y + (pl.slot ? HOUSE.bedDy : 0)) * k).setDepth(-5000).setVisible(true);
+      spr.setVisible(false);
+      v.label?.setPosition(v.bed.x + v.bed.displayWidth * 0.3, v.bed.y).setDepth(1e6).setText(`${pl.name} 💤`).setAlpha(0.8);
+      return;
+    }
+    if (pl.pose === 'sleep') { // не дома: одеяло кодом, сверху голова героя
+      drawSleeper(v.p, t, false);
+      g.setPosition(v.x, v.y + 10).setScale(HERO_K).setDepth(v.y + 40);
       spr.setFrame(frame(0, F.idle)).setCrop(0, 0, sh.w, sh.h - sh.foot - 62);
-      spr.setPosition(v.x, v.y + (inBed ? 40 : 10) - 42 * HERO_K + 80 * HERO_SCALE).setDepth(v.y + 41); // голова там, где была подушка
+      spr.setPosition(v.x, v.y + 10 - 42 * HERO_K + 80 * HERO_SCALE).setDepth(v.y + 41); // голова там, где была подушка
       v.label?.setPosition(v.x, v.y - 30 * HERO_K).setDepth(1e6).setText(`${pl.name} 💤`).setAlpha(0.8);
       return;
     }
