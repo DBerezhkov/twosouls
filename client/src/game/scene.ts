@@ -210,6 +210,7 @@ export class GameScene extends Phaser.Scene {
     const nth: Record<string, number> = {};
     for (const o of m.objects) {
       if (o.kind === 'fisherman') {
+        if (backdrop) continue; // рыбак нарисован на картинке озера
         const g = add(this.add.graphics());
         this.fisherman = { g, x: o.x, y: o.y + 10 };
         continue;
