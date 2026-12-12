@@ -28,25 +28,15 @@ async function showMenu(msg = '') {
   const params = new URLSearchParams(location.search);
   const joinCode = params.get('join') ?? '';
   const el = screen(h(`
-    <div class="menu main">
-      <div class="col">
-        <h1>Две души</h1>
-        <p class="sub">уютная RPG на двоих</p>
-        <div class="heroes"></div>
-      </div>
-      <div class="col">
-        <label>Ваше имя <input id="name" maxlength="16" placeholder="Как вас зовут?" value="${esc(getName())}"></label>
-        <div class="btns">
-          <button id="create" class="big">Создать игру</button>
-          <div class="row"><input id="code" maxlength="6" placeholder="КОД" value="${esc(joinCode)}"><button id="join">Присоединиться</button></div>
-        </div>
-        ${worlds.length ? `<h3>Продолжить</h3><div class="worlds">${worlds.map(worldCard).join('')}</div>` : ''}
-        <button id="settings" class="link">Настройки</button>
-        <p class="err">${esc(msg)}</p>
-      </div>
-    </div>`));
-  const heroes = el.querySelector('.heroes')!;
-  for (const [c, g] of [['knight', 'm'], ['mage', 'f'], ['mage', 'm'], ['knight', 'f']] as [ClassId, Gender][]) heroes.appendChild(heroFrontCanvas(c, g, 1, 1.7));
+    <div class="artscreen"><div class="art main">
+      <input id="name" maxlength="16" placeholder="Как вас зовут?" aria-label="Ваше имя" value="${esc(getName())}">
+      <button id="create" title="Создать игру"></button>
+      <input id="code" maxlength="6" placeholder="КОД" aria-label="Код приглашения" value="${esc(joinCode)}">
+      <button id="join" title="Присоединиться"></button>
+      <button id="settings" title="Настройки"></button>
+      <p class="err">${esc(msg)}</p>
+      ${worlds.length ? `<div class="cont"><h3>Продолжить</h3><div class="worlds">${worlds.map(worldCard).join('')}</div></div>` : ''}
+    </div></div>`));
   const nameInput = el.querySelector<HTMLInputElement>('#name')!;
   const needName = async () => {
     const n = nameInput.value.trim();
@@ -86,12 +76,12 @@ function worldCard(w: WorldSummary) {
 
 function showSettings() {
   const el = screen(h(`
-    <div class="menu">
+    <div class="artscreen"><div class="art lobby">
       <h2>Настройки</h2>
       <p>Ключ профиля. Сохраните его, чтобы войти в свои миры с другого браузера или компьютера.</p>
-      <input id="tok" value="${esc(getToken())}" style="width:100%">
+      <input id="tok" value="${esc(getToken())}" style="width:70%">
       <div class="btns"><button id="save">Сохранить ключ</button><button id="back">Назад</button></div>
-    </div>`));
+    </div></div>`));
   el.querySelector('#back')!.addEventListener('click', () => showMenu());
   el.querySelector('#save')!.addEventListener('click', () => {
     const t = el.querySelector<HTMLInputElement>('#tok')!.value.trim();
@@ -113,7 +103,7 @@ async function enterWorld(id: string) {
   const r = await call('enterWorld', { id });
   if (r.error) return showMenu(r.error);
   if (r.lobby) {
-    lobbyEl = screen(h(`<div class="menu lobby"><h2>Подготовка</h2><p>Подключение...</p></div>`));
+    lobbyEl = screen(h(`<div class="artscreen"><div class="art lobby"><h2>Подготовка</h2><p>Подключение...</p></div></div>`));
   }
 }
 
@@ -132,7 +122,7 @@ function renderLobby(st: LobbyState) {
   const other = st.members.find(m => m.slot !== st.you);
   const link = `${location.origin}${location.pathname}?join=${st.code}`;
   const el = screen(h(`
-    <div class="menu lobby">
+    <div class="artscreen"><div class="art lobby">
       <h2>Выбор героев</h2>
       <div class="invite">Код приглашения: <b>${st.code}</b>
         <button id="copy">Скопировать ссылку</button></div>
@@ -144,7 +134,7 @@ function renderLobby(st: LobbyState) {
         <button id="ready" class="big" ${me.cls ? '' : 'disabled'}>${me.ready ? 'Не готов' : 'Готов!'}</button>
         <button id="back" class="link">В меню</button>
       </div>
-    </div>`));
+    </div></div>`));
   lobbyEl = el;
   const picks = el.querySelector('.picks')!;
   for (const cls of ['knight', 'mage'] as ClassId[]) {
