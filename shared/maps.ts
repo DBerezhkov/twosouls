@@ -3,7 +3,7 @@ import { TILE } from './config.ts';
 import { LOCATIONS, type LocId, type Rect } from './content.ts';
 
 export type ObjKind =
-  | 'trash' | 'material' | 'campfire' | 'sign' | 'house' | 'gate' | 'bed' | 'chestKnight' | 'chestMage'
+  | 'trash' | 'material' | 'campfire' | 'sign' | 'house' | 'gate' | 'bed'
   | 'sharedChest' | 'table' | 'plant' | 'fisherman' | 'fishSpot' | 'houseExit';
 
 export interface MapObj {
@@ -42,8 +42,6 @@ const OBJ_CHARS: Record<string, { kind: ObjKind; blocks: boolean; id?: string; t
   g: { kind: 'gate', blocks: false, id: 'gate' },
   b: { kind: 'bed', blocks: true, id: 'bed0', slot: 0 },
   n: { kind: 'bed', blocks: true, id: 'bed1', slot: 1 },
-  K: { kind: 'chestKnight', blocks: true, id: 'chestKnight', tag: 'equipChest' },
-  M: { kind: 'chestMage', blocks: true, id: 'chestMage', tag: 'equipChest' },
   c: { kind: 'sharedChest', blocks: true, id: 'sharedChest' },
   L: { kind: 'table', blocks: true },
   p: { kind: 'plant', blocks: true },

@@ -90,15 +90,15 @@ export function drawFisherman(p: Painter, t: number) {
 export type ObjArt =
   | 'tree' | 'tree2' | 'rock' | 'bush' | 'sign' | 'campfire' | 'trash0' | 'trash1' | 'trash2'
   | 'material0' | 'material1' | 'material2' | 'gateBroken' | 'gateFixed' | 'bed0' | 'bed1'
-  | 'chestKnight' | 'chestMage' | 'chestOpen' | 'sharedChest' | 'table' | 'plant' | 'houseBroken' | 'houseFixed' | 'hut'
+  | 'sharedChest' | 'table' | 'plant' | 'houseBroken' | 'houseFixed' | 'hut'
   | 'fenceH' | 'fenceV' | 'fenceHBroken' | 'fenceVBroken';
 
 /** Размер текстуры и точка привязки (низ по центру = основание объекта). */
 export const OBJ_SIZE: Record<ObjArt, [number, number]> = {
   tree: [64, 84], tree2: [60, 76], rock: [36, 28], bush: [36, 28], sign: [30, 36], campfire: [40, 30],
   trash0: [30, 20], trash1: [30, 24], trash2: [30, 20], material0: [34, 20], material1: [36, 22], material2: [30, 22],
-  gateBroken: [36, 30], gateFixed: [36, 30], bed0: [32, 58], bed1: [32, 58], chestKnight: [30, 26], chestMage: [30, 26],
-  chestOpen: [30, 30], sharedChest: [36, 28], table: [66, 36], plant: [24, 34], houseBroken: [232, 190], houseFixed: [232, 200],
+  gateBroken: [36, 30], gateFixed: [36, 30], bed0: [32, 58], bed1: [32, 58],
+  sharedChest: [36, 28], table: [66, 36], plant: [24, 34], houseBroken: [232, 190], houseFixed: [232, 200],
   hut: [136, 150], fenceH: [32, 26], fenceV: [12, 34], fenceHBroken: [32, 26], fenceVBroken: [12, 34],
 };
 
@@ -198,24 +198,15 @@ export function drawObject(p: Painter, art: ObjArt) {
       p.rect(3, 22, 26, by - 26, bl); p.rect(3, 22, 26, 3, 0xffffff, 0.3);
       break;
     }
-    case 'chestKnight':
-    case 'chestMage':
     case 'sharedChest': {
-      const c = art === 'chestMage' ? 0x5a3a8a : 0x8a5a2b, cw = art === 'sharedChest' ? 34 : 28;
+      const c = 0x8a5a2b, cw = 34;
       p.ellipse(cx, by - 2, cw + 2, 6, 0x000000, 0.25);
       p.rect(cx - cw / 2, by - 20, cw, 18, c);
-      p.rect(cx - cw / 2, by - 24, cw, 6, art === 'chestMage' ? 0x6f4aa8 : 0xa06a35);
+      p.rect(cx - cw / 2, by - 24, cw, 6, 0xa06a35);
       p.rect(cx - cw / 2 + 3, by - 24, 3, 22, 0x777777); p.rect(cx + cw / 2 - 6, by - 24, 3, 22, 0x777777);
       p.rect(cx - 2, by - 17, 4, 5, GOLD);
-      if (art === 'chestKnight') p.line(cx - 6, by - 6, cx + 6, by - 6, 2, STEEL_L);
-      if (art === 'chestMage') p.circle(cx, by - 8, 2, 0x6fd3ff);
       break;
     }
-    case 'chestOpen':
-      p.rect(cx - 14, by - 18, 28, 16, 0x6b4423);
-      p.rect(cx - 14, by - 30, 28, 10, 0x8a5a2b);
-      p.rect(cx - 12, by - 17, 24, 4, 0x2a1a10);
-      break;
     case 'table':
       p.ellipse(cx, by - 3, 60, 8, 0x000000, 0.2);
       p.rect(4, by - 14, 4, 12, 0x5e3b1a); p.rect(w - 8, by - 14, 4, 12, 0x5e3b1a);

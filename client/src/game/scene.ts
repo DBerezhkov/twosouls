@@ -56,8 +56,6 @@ const OBJ_ART: Partial<Record<MapObj['kind'], (o: MapObj) => ObjArt>> = {
   sign: () => 'sign',
   gate: () => 'gateBroken',
   bed: o => (o.slot ? 'bed1' : 'bed0'),
-  chestKnight: () => 'chestKnight',
-  chestMage: () => 'chestMage',
   sharedChest: () => 'sharedChest',
   table: () => 'table',
   plant: () => 'plant',
@@ -264,10 +262,10 @@ export class GameScene extends Phaser.Scene {
     }
 
     const cam = this.cameras.main;
-    cam.setBounds(0, 0, m.w * TILE, m.h * TILE);
+    if (LOCATIONS[loc].indoor) cam.removeBounds().setBackgroundColor('#000000'); // комната целиком посреди чёрного экрана
+    else cam.setBounds(0, 0, m.w * TILE, m.h * TILE).setBackgroundColor('#1b2a1b');
     this.fitZoom();
-    this.camTarget.setPosition(x, y);
-    cam.centerOn(x, y);
+    if (!LOCATIONS[loc].indoor) { this.camTarget.setPosition(x, y); cam.centerOn(x, y); }
     this.refreshObjects();
     if (loc === 'forest' || loc === 'lake') this.hud.hint('attack');
   }
@@ -291,9 +289,13 @@ export class GameScene extends Phaser.Scene {
     const cam = this.cameras.main;
     const W = this.scale.width, H = this.scale.height;
     const mw = this.map.w * TILE, mh = this.map.h * TILE;
-    let z: number;
-    if (LOCATIONS[this.loc].indoor) z = Math.min(W / (mw + 40), H / (mh + 120));
-    else z = Math.sqrt((W * H) / (mw * mh * 0.5));
+    if (LOCATIONS[this.loc].indoor) { // дом на 2/3 экрана, камера стоит в центре комнаты
+      cam.setZoom(Math.min(W / mw, H / mh) * 2 / 3);
+      this.camTarget.setPosition(mw / 2, mh / 2);
+      cam.centerOn(mw / 2, mh / 2);
+      return;
+    }
+    let z = Math.sqrt((W * H) / (mw * mh * 0.5));
     z = Math.max(Math.max(W / mw, H / mh), Math.min(2.6, z));
     cam.setZoom(z);
   }
@@ -306,7 +308,6 @@ export class GameScene extends Phaser.Scene {
       if (!o) continue;
       if (o.kind === 'trash' || o.kind === 'material') img.setVisible(os[id] !== 'removed');
       if (o.kind === 'gate') img.setTexture(os.gate === 'repaired' ? 'gateFixed' : 'gateBroken');
-      if (o.kind === 'chestKnight' || o.kind === 'chestMage') img.setTexture(os[id] === 'opened' ? 'chestOpen' : o.kind);
       if (o.kind === 'fishSpot') img.setVisible(!!S.world?.flags.fishing);
     }
     const bd = LOCATIONS[this.loc].backdrop;
@@ -380,6 +381,7 @@ export class GameScene extends Phaser.Scene {
       let cx = o.x, cy = o.y, rx = 20, ry = 22;
       if (o.kind === 'fisherman') { cy = o.y - 8; ry = 26; }
       if (o.kind === 'trash' || o.kind === 'material') { cy = o.y - 4; rx = 36; ry = 28; }
+      if (o.kind === 'sharedChest') { cx = o.x - 10; cy = o.y - 14; rx = 26; ry = 26; } // сундук на картинке дома
       if (o.kind === 'bed') { cx = o.x - 48; cy = o.slot ? o.y : o.y - 32; rx = 64; ry = 44; } // вся кровать на картинке дома
       if (o.kind === 'fishSpot') { const d = this.waterOffset(o); cx = o.x + d.x / 2; cy = o.y + d.y / 2; rx = 30; ry = 30; }
       const dx = Math.abs(wx - cx), dy = Math.abs(wy - cy);
@@ -525,7 +527,7 @@ export class GameScene extends Phaser.Scene {
       this.me.x = mine.x; this.me.y = mine.y;
     }
     this.me.moving = moving;
-    this.camTarget.setPosition(this.me.x, this.me.y - 16);
+    if (!LOCATIONS[this.loc].indoor) this.camTarget.setPosition(this.me.x, this.me.y - 16);
 
     // отправка позиции
     const now = performance.now();
@@ -894,7 +896,7 @@ export class GameScene extends Phaser.Scene {
     const label = ({
       trash: 'Собрать мусор', material: 'Собрать', sign: 'Осмотреть', gate: os.gate === 'repaired' ? null : 'Починить калитку',
       campfire: os.campfire === 'lit' ? 'Костёр' : 'Разжечь костёр', house: os.house === 'repaired' ? 'Войти в дом' : 'Починить дом',
-      bed: 'Лечь спать', chestKnight: 'Открыть сундук', chestMage: 'Открыть сундук', sharedChest: 'Общий сундук',
+      bed: 'Лечь спать', sharedChest: 'Открыть сундук',
       fisherman: 'Поговорить', fishSpot: 'Рыбачить', table: null, plant: null, houseExit: null,
     } as Record<string, string | null>)[o.kind];
     if (!label) return this.hud.setContext(null);

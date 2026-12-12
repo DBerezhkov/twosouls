@@ -187,12 +187,10 @@ async function main() {
   await waitFor(() => A.loc === 'house', 2000, 'A в доме');
   await B.use('house');
   await waitFor(() => B.loc === 'house', 2000, 'B в доме');
-  await A.use('chestMage');
-  check(!A.me!.equipment.length, 'рыцарь не открывает сундук волшебника');
-  await A.use('chestKnight');
+  await A.use('sharedChest');
   await waitFor(() => A.me!.equipment.length === 3, 2000, 'снаряжение рыцаря');
   check(A.world!.quest!.step === 6, 'рыцарь получил меч, щит, доспех');
-  await B.use('chestMage');
+  await B.use('sharedChest');
   await waitFor(() => B.me!.equipment.length === 2, 2000, 'снаряжение мага');
   check(true, 'волшебник получил посох и мантию');
   check(B.me!.atk > 6, 'урон вырос от посоха: ' + B.me!.atk);

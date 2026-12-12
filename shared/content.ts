@@ -107,7 +107,7 @@ export const LOCATIONS: Record<LocId, LocationDef> = {
     id: 'house', name: 'Дом', indoor: true, spawns: [], respawn: 'none',
     backdrop: ['house/house', 'house/house'],
     // Сетка под фон assets/house/house.jpg (1447x1087, клетка ~90 px фона), генератор фона и спящих: tools/house_assets.py.
-    // Кровати, общий сундук, камин и стол уже на картинке; сундуки рыцаря и волшебника рисуются кодом.
+    // Кровати, сундук, камин и стол уже на картинке. Сундук один: снаряжение по сюжету, потом общий.
     map: [
       '################',
       '################',
@@ -116,8 +116,8 @@ export const LOCATIONS: Record<LocId, LocationDef> = {
       '#XXXX___XcXXXXX#',
       '#XXXb_____XXXXX#',
       '#XX_______XXX__#',
-      '#XXXn_____XXX_K#',
-      '#XXXX__o______M#',
+      '#XXXn_____XXX__#',
+      '#XXXX__o_______#',
       '#######__#######',
       '#######xx#######',
       '################',
@@ -242,7 +242,7 @@ export const QUESTS: QuestDef[] = [
       { type: 'interact', target: 'campfire', text: 'Разожгите костёр и сожгите мусор' },
       { type: 'collect', tag: 'material', text: 'Соберите стройматериалы: доски, брёвна и камни' },
       { type: 'interact', target: 'house', text: 'Постройте дом из стройматериалов' },
-      { type: 'chest', text: 'Зайдите в дом и откройте свой сундук' },
+      { type: 'chest', text: 'Зайдите в дом и откройте сундук' },
       { type: 'sleep', text: 'Лягте спать в своей кровати' },
     ],
     rewardXp: 30,

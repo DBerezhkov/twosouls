@@ -328,13 +328,14 @@ export class WorldRuntime {
         this.questEvent({ type: 'interact', target: 'gate' });
         this.sendWorld();
         return;
-      case 'chestKnight':
-      case 'chestMage': {
-        const cls = o.kind === 'chestKnight' ? 'knight' : 'mage';
-        if (!this.questAtLeast('prologue', 5)) return notYet();
-        if (os[o.id] === 'opened') return this.toast(p, 'Сундук пуст');
-        if (p.cls !== cls) return this.toast(p, `Это сундук ${cls === 'knight' ? 'рыцаря' : 'волшебника'}`);
-        os[o.id] = 'opened';
+      case 'sharedChest': { // один сундук в доме: сначала по сюжету снаряжение класса, потом общий сундук
+        const cls = p.cls;
+        const gearKey = cls === 'knight' ? 'chestKnight' : 'chestMage'; // ключи прежних сундуков, чтобы старые сохранения не выдали снаряжение второй раз
+        if (!this.questAtLeast('prologue', 5) || os[gearKey] === 'opened') {
+          p.socket?.emit('open', { ui: 'chest', chest: this.w.sharedChest });
+          return;
+        }
+        os[gearKey] = 'opened';
         p.equipment = CLASS_SLOTS[cls].map(s => ({ slot: s, tier: 0, equipped: true }));
         this.fx({ type: 'loot', slot, text: CLASS_SLOTS[cls].map(s => EQUIPMENT[s].name).join(', ') });
         p.socket?.emit('tutorial', 'equip');
@@ -348,9 +349,6 @@ export class WorldRuntime {
         if (!this.questAtLeast('prologue', 6)) return notYet();
         p.pose = 'sleep'; p.sleepReady = true; p.x = o.x; p.y = o.y; p.moving = false; p.attackTarget = null;
         this.checkSleep();
-        return;
-      case 'sharedChest':
-        p.socket?.emit('open', { ui: 'chest', chest: this.w.sharedChest });
         return;
       case 'fisherman': {
         const st = this.currentStep();
