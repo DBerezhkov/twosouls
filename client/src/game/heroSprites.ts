@@ -11,7 +11,7 @@ export const HERO_K = HERO_SCALE / 0.46;
 export const F = { idle: 0, walk: [1, 2, 3, 4], attack: 5, extra: 6 } as const;
 /** Кадры шага: у комплекта с шагом из PixelLab 6 кадров после 7 обычных. */
 export function walkCols(cls: ClassId, gender: Gender, tier: number): readonly number[] {
-  return sheetOf(cls, gender).walkTier === tier ? [7, 8, 9, 10, 11, 12] : F.walk;
+  return sheetOf(cls, gender).walkTiers?.includes(tier) ? [7, 8, 9, 10, 11, 12] : F.walk;
 }
 
 export const heroKey = (cls: ClassId, gender: Gender) => `hero_${cls}_${gender}`;

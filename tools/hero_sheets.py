@@ -22,10 +22,10 @@ COLS, ROWS = 7, 4
 SRC_ROW = [0, 3, 1, 2]  # строка атласа (вниз, вправо, вверх, влево) -> строка листа
 STAND_H = 90
 PAD = 4
-# Шаг из PixelLab (assets/source/heroes/pixellab/<герой>/walk_<сторона>_<0..5>.png, стойка ref_<сторона>.png):
-# герой -> комплект, у которого шаг заменён. Кадры встают столбцами COLS..COLS+5 в строки этого комплекта.
+# Шаг из PixelLab (assets/source/heroes/pixellab/<папка>/walk_<сторона>_<0..5>.png, стойка ref_<сторона>.png):
+# герой -> {комплект: папка}. Кадры встают столбцами COLS..COLS+5 в строки этого комплекта.
 PL_DIR = os.path.join(SRC, 'pixellab')
-PL_WALK = {'knight_m': 0, 'knight_f': 0, 'mage_f': 0, 'mage_m': 0}
+PL_WALK = {'knight_m': {0: 'knight_m', 1: 'knight_m_armor'}, 'knight_f': {0: 'knight_f'}, 'mage_f': {0: 'mage_f'}, 'mage_m': {0: 'mage_m'}}
 PL_SIDE = ['south', 'east', 'north', 'west']  # направление атласа -> сторона PixelLab
 PL_N = 6
 
@@ -97,13 +97,13 @@ def load(name):
 meta = {}
 for hero in HEROES:
     sheets = [load(hero + suffix) for suffix in TIERS]
-    pl = load_pl(hero) if hero in PL_WALK else None
-    cols = COLS + (PL_N if pl else 0)
+    pls = {t: load_pl(d) for t, d in PL_WALK.get(hero, {}).items()}
+    cols = COLS + (PL_N if pls else 0)
     L = R = U = 0
     for cells, k, base in sheets:
         for (r, c), (cell, ax, _) in cells.items():
             L = max(L, ax * k); R = max(R, (cell.shape[1] - ax) * k); U = max(U, base[r] * k)
-    if pl:
+    for pl in pls.values():
         for (d, i), (cell, ax) in pl[0].items():
             L = max(L, ax * pl[1]); R = max(R, (cell.shape[1] - ax) * pl[1]); U = max(U, pl[2][d] * pl[1])
     half = int(max(L, R)) + PAD
@@ -117,20 +117,18 @@ for hero in HEROES:
                 fr = Image.fromarray(cell)
                 fr = fr.resize((round(fr.width * k), round(fr.height * k)), Image.LANCZOS)
                 atlas.alpha_composite(fr, (int(c * cw + half - ax * k), int((t * 4 + d) * ch + ch - PAD - base[r] * k)))
-    if pl:
-        cells, k, base = pl
-        t = PL_WALK[hero]
+    for t, (cells, k, base) in pls.items():
         for (d, i), (cell, ax) in cells.items():
             fr = Image.fromarray(cell)
             fr = fr.resize((round(fr.width * k), round(fr.height * k)), Image.LANCZOS)
             atlas.alpha_composite(fr, (int((COLS + i) * cw + half - ax * k), int((t * 4 + d) * ch + ch - PAD - base[d] * k)))
     atlas.save(os.path.join(OUT, hero + '.png'), optimize=True)
     meta[hero] = {'w': cw, 'h': ch, 'cols': cols, 'foot': PAD}
-    if pl: meta[hero]['walkTier'] = PL_WALK[hero]
+    if pls: meta[hero]['walkTiers'] = sorted(pls)
     print(hero, 'кадр', cw, 'x', ch)
 
 ts = ('// Сгенерировано tools/hero_sheets.py, руками не править.\n'
       '// Атлас героя: строка = комплект*4 + направление (0 вниз, 1 вправо, 2 вверх, 3 влево), столбец = кадр.\n'
-      '// Комплект 0 - до сундука, 1 - со снаряжением. walkTier: у этого комплекта шаг из PixelLab, 6 кадров после 7 обычных.\n'
-      f'export const HERO_SHEETS: Record<string, {{ w: number; h: number; cols: number; foot: number; walkTier?: number }}> = {json.dumps(meta)};\n')
+      '// Комплект 0 - до сундука, 1 - со снаряжением. walkTiers: у этих комплектов шаг из PixelLab, 6 кадров после 7 обычных.\n'
+      f'export const HERO_SHEETS: Record<string, {{ w: number; h: number; cols: number; foot: number; walkTiers?: number[] }}> = {json.dumps(meta)};\n')
 open(os.path.join(ROOT, 'client/src/game/heroes.gen.ts'), 'w').write(ts)
