@@ -48,4 +48,20 @@ for x, y in [(10, 12), (14, 17), (23, 18), (27, 11), (31, 15), (34, 9), (26, 21)
     assert g[y][x] == '.', (x, y, g[y][x]); put(x, y, 't')
 for x, y in [(29, 8), (36, 11), (26, 16), (32, 19), (6, 12)]:
     assert g[y][x] == '.', (x, y, g[y][x]); put(x, y, 'm')
+# грядки огорода и кузнец у кузницы (были в карте, но не в генераторе)
+for x, y in [(5, 15), (9, 15), (7, 18)]: put(x, y, 'G')
+put(31, 14, 'k')
+# разметка Димы по разрушенной деревне (assets/source/walk/village_ruined.png): красные клетки добавляются
+# к непроходимому выше. Карта общая на три фона, поэтому ничего не открывается: закрытые ворота и целый
+# забор целой деревни остаются непроходимыми, пока у целой деревни нет своей разметки.
+import os, sys
+sys.path.insert(0, os.path.dirname(__file__))
+from walk_mask import red_fraction, check_image
+f = red_fraction('assets/source/walk/village_ruined.png')
+for y in range(H):
+    for x in range(W):
+        if f[y, x] > 0.5 and g[y][x] == '.': g[y][x] = 'X'
+# под нижней грядкой полоса травы (огород залит целиком): иначе к грядке не подойти, достаёт только с 84 px
+for x in range(6, 11): g[20][x] = '.'
 for row in g: print(f"      '{''.join(row)}',")
+if len(sys.argv) > 1: check_image('client/public/assets/village/village_ruined.jpg', g, sys.argv[1])  # картинка-проверка

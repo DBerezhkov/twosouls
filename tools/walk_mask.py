@@ -26,7 +26,7 @@ def check_image(bg_path, g, out):
     for y, row in enumerate(g):
         for x, ch in enumerate(row):
             box = [x * TILE, y * TILE, x * TILE + TILE - 1, y * TILE + TILE - 1]
-            if ch == 'X': d.rectangle(box, fill=(255, 0, 0, 110))
+            if ch in 'X#F': d.rectangle(box, fill=(255, 0, 0, 110))  # стены и здания тоже непроходимы
             elif ch != '.': d.rectangle(box, fill=(0, 120, 255, 150))
             d.rectangle(box, outline=(0, 0, 0, 60))
     Image.alpha_composite(im, ov).convert('RGB').save(out)
