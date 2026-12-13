@@ -9,6 +9,7 @@ import type { WorldFile } from '../../shared/types.ts';
 import { findByCode, getWorld, newCode, newId, worldsOf, writeWorld } from './store.ts';
 import { DEV_MODE, initialSave, TEST_MODE, WorldRuntime } from './world.ts';
 import { touchPlayer } from './players.ts';
+import { mountAdmin } from './admin.ts';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const app = express();
@@ -20,6 +21,7 @@ const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: true } });
 
 const runtimes = new Map<string, WorldRuntime>();
+mountAdmin(app, id => runtimes.has(id));
 const lobbySockets = new Map<string, Set<Socket>>(); // worldId -> сокеты в лобби
 
 interface Sess { token: string; name: string; worldId?: string; slot?: number; inGame?: boolean }

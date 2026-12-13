@@ -45,6 +45,21 @@ export function writeWorld(wf: WorldFile): void {
   fs.renameSync(tmp, file);
 }
 
+export function allWorlds(): WorldFile[] {
+  return [...files.values()];
+}
+
+/** Копия файла мира в <DATA_DIR>/backups перед правкой из админки. Возвращает имя копии. */
+export function backupWorld(id: string): string {
+  const dir = path.join(DATA_ROOT, 'backups');
+  fs.mkdirSync(dir, { recursive: true });
+  const name = `${id}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+  const src = path.join(DIR, `${id}.json`);
+  if (fs.existsSync(src)) fs.copyFileSync(src, path.join(dir, name));
+  else fs.writeFileSync(path.join(dir, name), JSON.stringify(files.get(id)));
+  return name;
+}
+
 export function newCode(): string {
   const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   for (;;) {
