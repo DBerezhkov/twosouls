@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "concurrently -k -n server,client \"DEV_MODE=1 tsx watch server/src/index.ts\" \"vite\"",
+    "dev:test": "concurrently -k -n server,client \"TEST_MODE=1 DEV_MODE=1 tsx watch server/src/index.ts\" \"vite\"",
     "start:dev": "DEV_MODE=1 tsx server/src/index.ts",
     "build": "vite build",
     "start": "tsx server/src/index.ts",

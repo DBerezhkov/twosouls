@@ -1,5 +1,5 @@
 // Главное меню и лобби (HTML). После старта мира запускается игра.
-import { CLASSES, SOLO_START, type ClassId, type Gender } from '../../shared/config.ts';
+import { CLASSES, type ClassId, type Gender } from '../../shared/config.ts';
 import { heroFrontCanvas } from './game/heroSprites.ts';
 import { call, getName, getToken, hello, setName, setToken, socket, type WorldSummary } from './net.ts';
 import { startGame, stopUnloadWarning, type InitData } from './game/game.ts';
@@ -99,7 +99,7 @@ function showSettings() {
 // ---------------- лобби ----------------
 
 interface LobbyState {
-  id: string; code: string; started: boolean; you: number;
+  id: string; code: string; started: boolean; you: number; testMode?: boolean;
   members: { slot: number; name: string; cls: ClassId | null; gender: Gender | null; ready: boolean; online: boolean }[];
 }
 
@@ -134,7 +134,7 @@ function renderLobby(st: LobbyState) {
       <div class="invite">Код приглашения: <b>${st.code}</b>
         <button id="copy">Скопировать ссылку</button></div>
       <p class="sub">${other ? `${esc(other.name)} ${other.online ? 'здесь' : 'не в сети'}${other.cls ? `, выбрал(а): ${CLASSES[other.cls].name}` : ''}${other.ready ? ' ✔ готов(а)' : ''}`
-        : (SOLO_START ? 'Тестовый режим: можно начать одному, нажмите «Готов!». Или отправьте код напарнику.' : 'Отправьте код или ссылку напарнику. Начать новую игру можно только вдвоём.')}</p>
+        : (st.testMode ? 'Тестовый режим: можно начать одному, нажмите «Готов!». Или отправьте код напарнику.' : 'Отправьте код или ссылку напарнику. Начать новую игру можно только вдвоём.')}</p>
       <div class="picks"></div>
       <div class="desc"></div>
       <div class="btns">

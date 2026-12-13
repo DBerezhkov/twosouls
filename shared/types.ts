@@ -119,6 +119,8 @@ export interface WorldPub {
   garden: Record<string, GardenBed>;
   /** Сервер запущен в режиме разработчика (DEV_MODE=1): клиент показывает панель отладки. */
   dev?: boolean;
+  /** Тестовый режим сервера: все места открыты на карте мира. */
+  test?: boolean;
 }
 
 export interface MePriv {

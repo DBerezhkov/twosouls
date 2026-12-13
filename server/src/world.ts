@@ -66,6 +66,9 @@ const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax -
 const WORLD_LOCS: LocId[] = (Object.keys(LOCATIONS) as LocId[]).filter(l => l !== 'edge' && l !== 'house');
 /** Режим разработчика: только при DEV_MODE=1 у сервера, обычным игрокам недоступен. */
 export const DEV_MODE = process.env.DEV_MODE === '1';
+/** Тестовый режим (TEST_MODE=1): все места открыты для перехода, новую игру можно начать одному.
+ *  Флаги в сохранение не пишутся: выключили - мир снова идёт по сюжету. */
+export const TEST_MODE = process.env.TEST_MODE === '1';
 /** Плиты первого зала храма. */
 const PLATES = getMap('temple').objects.filter(o => o.kind === 'plate');
 /** objState для клиентов: без ответа загадки рун. */
@@ -255,7 +258,7 @@ export class WorldRuntime {
     return {
       day: this.w.day, flags: this.w.flags, quest: this.w.quest, questTotal, questsDone: this.w.questsDone,
       objState: { ...pubObjState(this.w.objState), ...(this.leverHeld() ? { leverHeld: '1' } : {}) }, monstersLeft, stats: this.journal, trophies: this.w.trophies!, garden: this.w.garden!,
-      dev: DEV_MODE || undefined,
+      dev: DEV_MODE || undefined, test: TEST_MODE || undefined,
     };
   }
 
@@ -498,7 +501,7 @@ export class WorldRuntime {
       }
       case 'crypt': {
         const id = o.id as LocId;
-        if (id === 'crypt3' && !(this.w.flags.crypt1_read && this.w.flags.crypt2_read)) return this.say(p, 'Склеп', CRYPT_LINES.locked);
+        if (id === 'crypt3' && !TEST_MODE && !(this.w.flags.crypt1_read && this.w.flags.crypt2_read)) return this.say(p, 'Склеп', CRYPT_LINES.locked);
         const tm = getMap(id);
         this.moveTo(p, id, tm.arrival.x + (p.slot ? 14 : -14), tm.arrival.y);
         return;
@@ -724,7 +727,7 @@ export class WorldRuntime {
     }
     if (!WORLD_LOCS.includes(loc) || loc === p.loc || LOCATIONS[loc].parent) return;
     const flag = LOCATIONS[loc].unlockFlag;
-    if (flag && !this.w.flags[flag]) return this.toast(p, 'Это место ещё не открыто');
+    if (flag && !this.w.flags[flag] && !TEST_MODE) return this.toast(p, 'Это место ещё не открыто');
     const tm = getMap(loc);
     this.moveTo(p, loc, tm.arrival.x + (p.slot ? 14 : -14), tm.arrival.y);
   }

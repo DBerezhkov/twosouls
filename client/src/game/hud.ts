@@ -415,7 +415,7 @@ export class Hud {
     const travel = !!onChoose;
     const img = WORLD_MAP_IMAGES.find(m => !m.flag || w?.flags[m.flag])!.img;
     // подписи мест уже на картинке: поверх них прозрачные кнопки, под ними отметки «вы здесь» и «напарник»
-    const nodes = WORLD_MAP.filter(n => !n.unlockFlag || w?.flags[n.unlockFlag]).map(n => {
+    const nodes = WORLD_MAP.filter(n => !n.unlockFlag || w?.flags[n.unlockFlag] || w?.test).map(n => {
       const here = n.loc === S.loc || (S.loc === 'house' && n.loc === 'village') || (S.loc === 'edge' && n.loc === 'village');
       const pHere = partner && partner.status !== 'offline' && (partner.loc === n.loc || (partner.loc === 'house' && n.loc === 'village'));
       const tip = `${n.name}${n.lvl ? `, рекомендуемый уровень ${n.lvl}` : ''}${n.loc === 'lake' && w?.flags.lakeFreed ? ', освобождено' : ''}`;
@@ -436,7 +436,7 @@ export class Hud {
       if (!loc) return;
       if (loc === S.loc) { cancel(); return; }
       const chain = loc === 'cave' || loc === 'camp' || loc === 'temple' || loc === 'catacombs' ? loc : null;
-      if (chain && w?.flags[chainAreas(chain)[1].flag]) { this.openFloors(chain, onChoose!, cancel); return; }
+      if (chain && (w?.flags[chainAreas(chain)[1].flag] || w?.test)) { this.openFloors(chain, onChoose!, cancel); return; }
       this.closeModal();
       onChoose!(loc);
     }));
@@ -448,7 +448,7 @@ export class Hud {
     const w = S.world;
     const rows: string[] = [];
     for (const a of chainAreas(chain)) {
-      if (!w?.flags[a.flag]) break;
+      if (!w?.flags[a.flag] && !w?.test) break;
       const l = LOCATIONS[a.id as LocId];
       rows.push(`<button class="floor" data-loc="${a.id}">${esc(l.name.replace(/^(Пещера|Заброшенный лагерь|Заброшенный храм|Катакомбы)\. /, ''))} <small>ур. ${l.lvl ?? '?'}</small></button>`);
     }
