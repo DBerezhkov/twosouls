@@ -22,23 +22,23 @@ COLS, ROWS = 7, 4
 SRC_ROW = [0, 3, 1, 2]  # строка атласа (вниз, вправо, вверх, влево) -> строка листа
 STAND_H = 90
 PAD = 4
-# Шаг из PixelLab (assets/source/heroes/pixellab/walk_<сторона>_<0..5>.png, стойка ref_<сторона>.png):
+# Шаг из PixelLab (assets/source/heroes/pixellab/<герой>/walk_<сторона>_<0..5>.png, стойка ref_<сторона>.png):
 # герой -> комплект, у которого шаг заменён. Кадры встают столбцами COLS..COLS+5 в строки этого комплекта.
 PL_DIR = os.path.join(SRC, 'pixellab')
-PL_WALK = {'knight_m': 0}
+PL_WALK = {'knight_m': 0, 'knight_f': 0}
 PL_SIDE = ['south', 'east', 'north', 'west']  # направление атласа -> сторона PixelLab
 PL_N = 6
 
-def load_pl():
+def load_pl(hero):
     """Кадры шага PixelLab: {(направление, i): (картинка, x головы)}, масштаб, низ строки."""
-    ref = np.array(Image.open(os.path.join(PL_DIR, 'ref_south.png')).convert('RGBA'))
+    ref = np.array(Image.open(os.path.join(PL_DIR, hero, 'ref_south.png')).convert('RGBA'))
     ys = np.nonzero(ref[:, :, 3] > 0)[0]
     k = STAND_H / float(ys.max() - ys.min())
     cells, base = {}, {}
     for d, side in enumerate(PL_SIDE):
         bots = []
         for i in range(PL_N):
-            a = np.array(Image.open(os.path.join(PL_DIR, f'walk_{side}_{i}.png')).convert('RGBA'))
+            a = np.array(Image.open(os.path.join(PL_DIR, hero, f'walk_{side}_{i}.png')).convert('RGBA'))
             ys, xs = np.nonzero(a[:, :, 3] > 0)
             a = a[:, xs.min():xs.max() + 1]  # пустые поля холста по бокам не нужны
             top, bot = ys.min(), ys.max()
@@ -97,7 +97,7 @@ def load(name):
 meta = {}
 for hero in HEROES:
     sheets = [load(hero + suffix) for suffix in TIERS]
-    pl = load_pl() if hero in PL_WALK else None
+    pl = load_pl(hero) if hero in PL_WALK else None
     cols = COLS + (PL_N if pl else 0)
     L = R = U = 0
     for cells, k, base in sheets:
