@@ -14,6 +14,8 @@ export interface PlayerSave {
   level: number;
   xp: number;
   hp: number;
+  /** Тестовый герой: постоянный максимум здоровья вместо расчёта по классу и уровню. */
+  maxHp?: number;
   inventory: Inventory;
   equipment: EquipItem[];
 }

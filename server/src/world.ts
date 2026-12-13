@@ -210,7 +210,7 @@ export class WorldRuntime {
       atk += EQUIPMENT[e.slot].atk * TIER_MULT[e.tier];
       def += EQUIPMENT[e.slot].def * TIER_MULT[e.tier];
     }
-    return { maxHp: c.hp + c.hpPerLevel * lv, atk: Math.round(atk), def: Math.round(def) };
+    return { maxHp: p.maxHp ?? c.hp + c.hpPerLevel * lv, atk: Math.round(atk), def: Math.round(def) };
   }
 
   private hasEquipped(p: PlayerSave, slot: SlotId) {
@@ -1122,9 +1122,9 @@ export class WorldRuntime {
     const players = [0, 1].map(s => {
       const p = this.players.get(s);
       if (!p) return this.wf.save!.players[s];
-      const { slot, name, cls, gender, level, xp, inventory, equipment } = p;
+      const { slot, name, cls, gender, level, xp, maxHp, inventory, equipment } = p;
       const hp = p.pose === 'downed' ? Math.max(1, this.stats(p).maxHp * KO_HOME_HP_PCT) : p.hp;
-      return structuredClone({ slot, name, cls, gender, level, xp, hp: Math.round(hp), inventory, equipment });
+      return structuredClone({ slot, name, cls, gender, level, xp, hp: Math.round(hp), ...(maxHp ? { maxHp } : {}), inventory, equipment });
     }); // индекс = слот: у одиночного мира на месте второго героя пусто, сдвигать нельзя
     const mobs: WorldSave['mobs'] = {};
     for (const [loc, list] of this.monsters) {
