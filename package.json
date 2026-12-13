@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "concurrently -k -n server,client \"tsx watch server/src/index.ts\" \"vite\"",
+    "dev": "concurrently -k -n server,client \"DEV_MODE=1 tsx watch server/src/index.ts\" \"vite\"",
+    "start:dev": "DEV_MODE=1 tsx server/src/index.ts",
     "build": "vite build",
     "start": "tsx server/src/index.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",

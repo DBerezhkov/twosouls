@@ -129,6 +129,7 @@ function wire() {
     S.me = m;
     S.serverOffset = m.serverNow - Date.now();
     hud?.refreshChest();
+    hud?.refreshForge();
   });
   socket.on('snap', (s: Snapshot) => {
     S.snap = s;
@@ -147,6 +148,7 @@ function wire() {
   socket.on('open', (d: { ui: string; chest?: Inventory }) => {
     if (d.ui === 'campfire') { hud?.openCampfire(); hud?.hint('cook'); }
     if (d.ui === 'chest') hud?.openChest(d.chest ?? {});
+    if (d.ui === 'forge') hud?.openForge();
   });
   socket.on('chest', (c: Inventory) => hud?.refreshChest(c));
   socket.on('enter', (d: { loc: LocId; x: number; y: number }) => {

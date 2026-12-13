@@ -1,10 +1,12 @@
 // Интерфейс поверх игры (HTML): портреты, задание, панель способностей, чат, голос, окна.
-import { CLASSES, EQUIPMENT, ITEMS, TIER_MULT, TIER_NAMES, type ItemId } from '../../../shared/config.ts';
+import { CLASSES, COOK_RECIPES, EQUIPMENT, FOOD_ORDER, FORGE_TIERS, ITEMS, MONSTERS, TIER_MULT, TIER_NAMES, TROPHIES, type ItemId, type MonsterKind } from '../../../shared/config.ts';
+import { CAVE_FLOOR_COUNT, caveFlag, caveId } from '../../../shared/caves.ts';
 import { LOCATIONS, QUESTS, WORLD_MAP, WORLD_MAP_IMAGES, type LocId } from '../../../shared/content.ts';
+import { DEBUG } from './scene.ts';
 import type { ChatMsg, Inventory, PlayerPub } from '../../../shared/types.ts';
 import { heroPortrait, heroTier } from './heroSprites.ts';
 import { S } from './state.ts';
-import { getSfxVolume, setSfxVolume, sfx } from './sound.ts';
+import { CHANNELS, getVolume, setVolume, sfx } from './sound.ts';
 import type { Voice } from './voice.ts';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -23,6 +25,9 @@ const HINTS: Record<string, string> = {
   cook: 'Нажмите на горящий костёр, чтобы пожарить мясо. Жареное мясо (3) восстанавливает здоровье.',
   fishing: 'Нажмите «Забросить» (или пробел) и ждите: рыба попадается сама, примерно в половине забросов.',
   downed: 'Вы без сознания. Напарник может подойти и поднять вас.',
+  cave: 'Пещера в десять этажей. Лестница вниз открывается, когда этаж пройден. Пройденные этажи можно выбрать на карте мира.',
+  boss: 'Хозяин этажа! Красный круг на земле - сюда сейчас ударят: отойдите. Рыцарь держит босса на себе, волшебник лечит.',
+  forge: 'Кузнец улучшает снаряжение. Нажмите на него у кузницы.',
 };
 
 export interface HudActions {
@@ -73,9 +78,12 @@ export class Hud {
         </div>
         <div class="sidebtns">
           <button class="inv" title="Инвентарь (I)">🎒</button>
+          <button class="jrn" title="Журнал (J)">📖</button>
+          <button class="dev hidden" title="Режим разработчика (F2)">🛠</button>
           <button class="set" title="Настройки">⚙</button>
           <button class="exit" title="Выход">🚪</button>
         </div>
+        <div class="bossbar hidden"><b></b><div class="bar"><i></i></div></div>
         <div class="toasts"></div>
         <div class="hint"></div>
         <div class="banner sleepb"></div>
@@ -91,6 +99,8 @@ export class Hud {
     this.q('.ctx').onclick = () => this.ctxFn?.();
     this.q('.mapbtn').onclick = () => this.openWorldMap(null, () => {});
     this.q('.inv').onclick = () => this.openInventory();
+    this.q('.jrn').onclick = () => this.openJournal();
+    this.q('.dev').onclick = () => this.openDev();
     this.q('.set').onclick = () => this.openSettings();
     this.q('.exit').onclick = () => this.confirmExit();
     this.q('.downed button').onclick = () => act.emit('goHome');
@@ -141,15 +151,17 @@ export class Hud {
   private onKey = (e: KeyboardEvent) => {
     if (this.isTyping()) return;
     const k = e.key.toLowerCase();
+    if ((k === 'f2' || k === '`' || k === 'ё') && S.world?.dev) { e.preventDefault(); this.modalKind === 'dev' ? this.closeModal() : this.openDev(); return; }
     if (k === 'escape') { this.closeModal(); return; }
     if (k === 'enter') { e.preventDefault(); if (!this.chatOpen) this.q('.chathead').click(); this.q<HTMLInputElement>('.chatin').focus(); return; }
-    if (this.modalEl && k !== 'i' && k !== 'm') return;
+    if (this.modalEl && k !== 'i' && k !== 'm' && k !== 'j') return;
     if (k === '1') this.act.attackNearest();
     else if (k === '2') this.act.ability2();
     else if (k === '3') this.act.eat();
     else if (k === 'e' || k === 'у' || k === ' ') { e.preventDefault(); this.ctxFn?.(); }
     else if (k === 'i' || k === 'ш') this.modalKind === 'inv' ? this.closeModal() : this.openInventory();
     else if (k === 'm' || k === 'ь') this.modalKind === 'map' ? this.closeModal() : this.openWorldMap(null, () => {});
+    else if (k === 'j' || k === 'о') this.modalKind === 'journal' ? this.closeModal() : this.openJournal();
   };
 
   // ---------------- периодическое обновление ----------------
@@ -161,6 +173,16 @@ export class Hud {
     this.renderHotbar(mine);
     this.renderVoice();
     this.downedEl.classList.toggle('show', mine.pose === 'downed');
+    this.q('.dev').classList.toggle('hidden', !S.world?.dev);
+    // полоса босса на локации
+    const boss = (S.snap?.monsters ?? []).find(m => !m.dead && MONSTERS[m.kind].boss);
+    const bb = this.q('.bossbar');
+    bb.classList.toggle('hidden', !boss);
+    if (boss) {
+      bb.querySelector('b')!.textContent = MONSTERS[boss.kind].name;
+      bb.querySelector<HTMLElement>('i')!.style.width = `${(100 * boss.hp) / boss.maxHp}%`;
+      this.hint('boss');
+    }
   }
 
   private portrait(pl: PlayerPub) {
@@ -219,8 +241,11 @@ export class Hud {
       el.querySelector<HTMLElement>('.cd')!.style.height = `${Math.min(100, (100 * left) / total)}%`;
     };
     cd(b2, knight ? 'shieldBash' : 'heal', knight ? 8000 : 6000);
-    const n = S.me?.inventory.meat_cooked ?? 0;
-    meat.classList.toggle('hidden', !n && !(S.me?.inventory.meat_raw));
+    const inv = S.me?.inventory ?? {};
+    const n = FOOD_ORDER.reduce((a, i) => a + (inv[i] ?? 0), 0);
+    const first = FOOD_ORDER.find(i => (inv[i] ?? 0) > 0) ?? 'meat_cooked';
+    meat.classList.toggle('hidden', !n && !Object.keys(inv).some(k => COOK_RECIPES[k as ItemId]));
+    meat.querySelector('.ico')!.textContent = ITEMS[first].icon;
     meat.querySelector('.nm')!.textContent = `x${n}`;
     cd(meat, 'eat', 5000);
     const ctx = this.q('.ctx');
@@ -254,7 +279,7 @@ export class Hud {
     this.q('.day').textContent = `День ${w.day}`;
     const qbox = this.q('.quest');
     if (!w.quest) {
-      qbox.innerHTML = `<h4>Свободная игра</h4><p>Озеро спокойно. Рыбачьте, охотьтесь, отдыхайте у костра. Продолжение истории следует...</p>`;
+      qbox.innerHTML = `<h4>Свободная игра</h4><p>Кузница горит, деревня живёт. Рыбачьте, охотьтесь, улучшайте снаряжение. Продолжение истории следует...</p>`;
       return;
     }
     const def = QUESTS.find(q => q.id === w.quest!.id)!;
@@ -387,7 +412,8 @@ export class Hud {
     const nodes = WORLD_MAP.filter(n => !n.unlockFlag || w?.flags[n.unlockFlag]).map(n => {
       const here = n.loc === S.loc || (S.loc === 'house' && n.loc === 'village') || (S.loc === 'edge' && n.loc === 'village');
       const pHere = partner && partner.status !== 'offline' && (partner.loc === n.loc || (partner.loc === 'house' && n.loc === 'village'));
-      return `<button class="node open ${here ? 'here' : ''}" data-loc="${n.loc}" style="left:${n.x}%;top:${n.y}%" title="${esc(n.name)}">
+      const tip = `${n.name}${n.lvl ? `, рекомендуемый уровень ${n.lvl}` : ''}${n.loc === 'lake' && w?.flags.lakeFreed ? ', освобождено' : ''}`;
+      return `<button class="node open ${here ? 'here' : ''}" data-loc="${n.loc}" style="left:${n.x}%;top:${n.y}%" title="${esc(tip)}">
         ${here ? '<em>вы здесь</em>' : ''}${pHere ? '<em class="pt">напарник</em>' : ''}</button>`;
     }).join('');
     const body = h(`<div><div class="worldmap" style="background-image:url(assets/${img}.jpg)">${nodes}</div>
@@ -403,25 +429,120 @@ export class Hud {
       const loc = b.dataset.loc as LocId;
       if (!loc) return;
       if (loc === S.loc) { cancel(); return; }
+      if (loc === 'cave' && w?.flags[caveFlag(2)]) { this.openFloors(onChoose!, cancel); return; }
       this.closeModal();
       onChoose!(loc);
     }));
     this.hint('travel');
   }
 
+  /** Выбор открытого этажа пещеры: не нужно проходить все этажи заново. */
+  private openFloors(onChoose: (loc: LocId) => void, cancel: () => void) {
+    const w = S.world;
+    const rows: string[] = [];
+    for (let n = 1; n <= CAVE_FLOOR_COUNT; n++) {
+      if (!w?.flags[caveFlag(n)]) break;
+      const l = LOCATIONS[caveId(n) as LocId];
+      rows.push(`<button class="floor" data-loc="${caveId(n)}">${esc(l.name.replace('Пещера. ', ''))} <small>ур. ${l.lvl ?? '?'}</small></button>`);
+    }
+    const m = this.modal('floors', 'Пещера: какой этаж?', `<div class="floors">${rows.join('')}</div><div class="btns"><button class="stay">Остаться здесь</button></div>`);
+    m.querySelector<HTMLElement>('.x')!.onclick = cancel;
+    m.querySelector<HTMLElement>('.stay')!.onclick = cancel;
+    m.querySelectorAll<HTMLElement>('.floor').forEach(b => b.onclick = () => { this.closeModal(); onChoose(b.dataset.loc as LocId); });
+    this.hint('cave');
+  }
+
   openCampfire() {
-    const raw = S.me?.inventory.meat_raw ?? 0;
+    const inv = S.me?.inventory ?? {};
+    const raws = (Object.keys(inv) as ItemId[]).filter(k => COOK_RECIPES[k] && (inv[k] ?? 0) > 0);
+    const rows = raws.map(k => `<div class="cook">${ITEMS[k].icon} ${ITEMS[k].name}: <b>${inv[k]}</b>
+        <input type="number" min="1" max="${inv[k]}" value="${inv[k]}" data-i="${k}"> <button data-i="${k}">Жарить</button></div>`).join('');
     const m = this.modal('campfire', 'Костёр', `
-      <p>Тёплый огонь. Можно посидеть, поговорить или пожарить мясо.</p>
-      <div class="cook">Сырое мясо: <b>${raw}</b>
-        ${raw ? `<input type="number" min="1" max="${raw}" value="${raw}"> <button class="doCook">Жарить</button>` : '<small>Добудьте мясо на охоте</small>'}</div>
+      <p>Тёплый огонь. Можно посидеть, поговорить или приготовить мясо и рыбу.</p>
+      ${rows || '<div class="cook"><small>Добудьте мясо на охоте или поймайте рыбу</small></div>'}
       <div class="btns"><button class="sit">Сесть у костра</button></div>`);
     m.querySelector<HTMLElement>('.sit')!.onclick = () => { this.act.emit('sit'); this.closeModal(); };
-    m.querySelector<HTMLElement>('.doCook')?.addEventListener('click', () => {
-      const n = Number(m.querySelector<HTMLInputElement>('input')!.value);
-      this.act.emit('cook', { n });
+    m.querySelectorAll<HTMLElement>('button[data-i]').forEach(b => b.addEventListener('click', () => {
+      const n = Number(m.querySelector<HTMLInputElement>(`input[data-i="${b.dataset.i}"]`)!.value);
+      this.act.emit('cook', { n, item: b.dataset.i });
       this.closeModal();
+    }));
+  }
+
+  /** Кузница: улучшение предмета до следующей ступени, если кузница её уже умеет. */
+  openForge() {
+    const me = S.me;
+    if (!me) return;
+    const w = S.world;
+    let max = 0;
+    for (const f of FORGE_TIERS) if (w?.flags[f.flag]) max = Math.max(max, f.tier);
+    const rows = me.equipment.map(e => {
+      const d = EQUIPMENT[e.slot];
+      const stat = (t: number) => [d.atk ? `урон +${Math.round(d.atk * TIER_MULT[t])}` : '', d.def ? `защита +${Math.round(d.def * TIER_MULT[t])}` : ''].filter(Boolean).join(', ');
+      const can = e.tier < max;
+      return `<div class="item"><span>${d.name} <small>(${TIER_NAMES[e.tier].toLowerCase()}, ${stat(e.tier)})</small></span>
+        ${can ? `<button data-slot="${e.slot}">Улучшить: ${TIER_NAMES[e.tier + 1].toLowerCase()}, ${stat(e.tier + 1)}</button>` : `<small>${e.tier >= TIER_NAMES.length - 1 ? 'лучше не бывает' : 'нужна кузница посильнее'}</small>`}</div>`;
+    }).join('') || '<p class="empty">Снаряжения нет</p>';
+    const m = this.modal('forge', 'Кузница', `<p>Кузнец осматривает ваше снаряжение. Работа бесплатная: «Вы меня из клетки вытащили, какие уж тут деньги».</p>${rows}`, true);
+    m.querySelectorAll<HTMLElement>('[data-slot]').forEach(b => b.onclick = () => this.act.emit('upgrade', { slot: b.dataset.slot }));
+    this.hint('forge');
+  }
+
+  /** Журнал: текущее задание, история пары и трофеи. */
+  openJournal() {
+    const w = S.world;
+    if (!w) return;
+    const st = w.stats;
+    const date = new Date(st.startedAt).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+    const opened = WORLD_MAP.filter(n => !n.unlockFlag || w.flags[n.unlockFlag]).length;
+    const floors = Array.from({ length: CAVE_FLOOR_COUNT }, (_, i) => i + 1).filter(n => w.flags[caveFlag(n)]).length;
+    const act = Math.round((100 * w.questsDone.length) / QUESTS.length);
+    const done = w.questsDone.map(id => `<li class="done">${esc(QUESTS.find(q => q.id === id)?.title ?? id)}</li>`).join('');
+    const cur = w.quest ? `<li class="cur">${esc(QUESTS.find(q => q.id === w.quest!.id)?.title ?? '')}</li>` : '';
+    const trophies = w.trophies.map(id => `<span class="trophy" title="${esc(TROPHIES[id]?.name ?? id)}">${TROPHIES[id]?.icon ?? '?'} ${esc(TROPHIES[id]?.name ?? id)}</span>`).join('') || '<p class="empty">Пока пусто. Трофеи остаются после важных побед.</p>';
+    this.modal('journal', 'Журнал приключений', `
+      <div class="cols"><div><h4>Наша история</h4><ul class="stats">
+        <li>Вместе с ${date}</li><li>Прожито дней: <b>${w.day}</b></li>
+        <li>Побеждено врагов: <b>${st.kills}</b></li><li>Побеждено боссов: <b>${st.bosses}</b></li>
+        <li>Поймано рыбы: <b>${st.fish}</b></li><li>Приготовлено блюд: <b>${st.cooked}</b></li>
+        <li>Собрано овощей: <b>${st.veggies}</b></li><li>Спасено жителей: <b>${st.rescued}</b></li>
+        <li>Открыто мест: <b>${opened}</b>, этажей пещеры: <b>${floors}</b></li>
+        <li>Первый акт пройден на <b>${act}%</b></li></ul></div>
+      <div><h4>Задания</h4><ol class="qlist">${done}${cur}</ol><h4>Трофеи</h4><div class="trophies">${trophies}</div></div></div>`, true);
+  }
+
+  /** Режим разработчика: только когда сервер запущен с DEV_MODE=1. */
+  openDev() {
+    if (!S.world?.dev) return;
+    const dev = (cmd: string, arg?: string | number) => this.act.emit('dev', { cmd, arg });
+    const locs = (Object.keys(LOCATIONS) as LocId[]).map(l => `<option value="${l}">${esc(LOCATIONS[l].name)}</option>`).join('');
+    const mons = (Object.keys(MONSTERS) as MonsterKind[]).map(k => `<option value="${k}">${esc(MONSTERS[k].name)}</option>`).join('');
+    const m = this.modal('dev', 'Режим разработчика', `
+      <div class="devp">
+        <label>Локация <select class="loc">${locs}</select> <button data-c="tp">Телепорт</button></label>
+        <label>Уровень <input class="lvl" type="number" min="1" max="20" value="${S.mine()?.level ?? 1}"> <button data-c="level">Задать</button>
+          <button data-c="xp" data-a="100">+100 опыта</button> <button data-c="heal">Вылечить</button></label>
+        <label>Снаряжение <button data-c="gear" data-a="0">обычное</button><button data-c="gear" data-a="1">улучшенное</button><button data-c="gear" data-a="2">адское</button></label>
+        <label>Монстр <select class="mon">${mons}</select> <button data-c="spawn">Создать рядом</button> <button data-c="killAll">Убить всех здесь</button></label>
+        <label>Задание <button data-c="questStep">Выполнить шаг</button> <button data-c="unlockAll">Открыть все места</button> <button data-c="newDay">Новый день</button></label>
+        <label>Деревня <button data-c="village" data-a="ruined">разрушенная</button><button data-c="village" data-a="restored">целая</button><button data-c="village" data-a="smith">с кузницей</button></label>
+        <label>Флаг <input class="flag" placeholder="smithFreed или smithFreed=0"> <button data-c="flag">Поставить</button></label>
+        <label>Показать <span class="dbg"></span></label>
+        <label><button data-c="save">Сохранить</button> <button data-c="resetWorld" class="danger">Сбросить мир к началу</button></label>
+      </div>`, true);
+    const val = (sel: string) => m.querySelector<HTMLInputElement>(sel)!.value;
+    m.querySelectorAll<HTMLElement>('[data-c]').forEach(b => b.onclick = () => {
+      const c = b.dataset.c!;
+      const arg = b.dataset.a ?? (c === 'tp' ? val('.loc') : c === 'level' ? val('.lvl') : c === 'spawn' ? val('.mon') : c === 'flag' ? val('.flag') : undefined);
+      dev(c, arg);
     });
+    const dbg = m.querySelector('.dbg')!;
+    const names: Record<keyof typeof DEBUG, string> = { collisions: 'коллизии', spawns: 'зоны монстров', coords: 'координаты', objects: 'точки взаимодействия' };
+    for (const k of Object.keys(DEBUG) as (keyof typeof DEBUG)[]) {
+      const lb = h(`<span><input type="checkbox" ${DEBUG[k] ? 'checked' : ''}> ${names[k]} </span>`);
+      lb.querySelector('input')!.onchange = e => { DEBUG[k] = (e.target as HTMLInputElement).checked; };
+      dbg.appendChild(lb);
+    }
   }
 
   openChest(chest: Inventory) {
@@ -439,6 +560,8 @@ export class Hud {
     m.querySelectorAll<HTMLElement>('[data-i]').forEach(b => b.onclick = () => this.act.emit('chestMove', { item: b.dataset.i, n: Number(b.dataset.n), dir: b.dataset.d }));
   }
 
+  refreshForge() { if (this.modalKind === 'forge') this.openForge(); }
+
   refreshChest(chest?: Inventory) {
     if (this.modalKind === 'chest') this.openChest(chest ?? this.chestState);
     if (this.modalKind === 'inv') this.openInventory();
@@ -455,22 +578,27 @@ export class Hud {
           <button data-slot="${e.slot}">${e.equipped ? 'Снять' : 'Надеть'}</button></div>`;
       }).join('')
       : '<p class="empty">Снаряжения пока нет. Оно ждёт в сундуке в доме.</p>';
+    const partner = S.partner();
+    const near = !!partner && partner.status === 'online' && partner.loc === pl.loc && Math.hypot(partner.x - pl.x, partner.y - pl.y) < 160;
     const items = (Object.keys(me.inventory) as ItemId[]).filter(k => (me.inventory[k] ?? 0) > 0)
-      .map(k => `<div class="item"><span>${ITEMS[k].icon} ${ITEMS[k].name}</span><b>x${me.inventory[k]}</b></div>`).join('') || '<p class="empty">пусто</p>';
+      .map(k => `<div class="item"><span>${ITEMS[k].icon} ${ITEMS[k].name}</span><b>x${me.inventory[k]}</b>
+        ${near ? `<button data-give="${k}" title="Передать напарнику">→ 1</button>` : ''}</div>`).join('') || '<p class="empty">пусто</p>';
     const m = this.modal('inv', 'Инвентарь', `
       <div class="stats">${CLASSES[pl.cls].name}, уровень ${pl.level} · здоровье ${pl.hp}/${pl.maxHp} · урон ${me.atk} · защита ${me.def}</div>
       <div class="cols"><div><h4>Снаряжение</h4>${eq}${S.world?.flags.fishing ? '<div class="item"><span>🎣 Удочка <small>(инструмент)</small></span></div>' : ''}</div>
       <div><h4>Вещи</h4>${items}</div></div>`, true);
     m.querySelectorAll<HTMLElement>('[data-slot]').forEach(b => b.onclick = () => this.act.emit('equip', { slot: b.dataset.slot }));
+    m.querySelectorAll<HTMLElement>('[data-give]').forEach(b => b.onclick = () => this.act.emit('give', { item: b.dataset.give, n: 1 }));
+    if (!near && partner?.status === 'online') m.querySelector('.mbody')!.appendChild(h('<p class="sub">Встаньте рядом с напарником, чтобы передать еду или вещи.</p>'));
   }
 
   openSettings() {
     const m = this.modal('settings', 'Настройки', `
-      <label>Звуки игры <input class="sv" type="range" min="0" max="1" step="0.05" value="${getSfxVolume()}"></label>
+      ${CHANNELS.map(c => `<label>${c.name} <input data-ch="${c.id}" type="range" min="0" max="1" step="0.05" value="${getVolume(c.id)}"></label>`).join('')}
       <label>Голос напарника <input class="vv" type="range" min="0" max="1" step="0.05" value="${localStorage.getItem('twosouls_voicevol') ?? '1'}"></label>
       <p class="sub">Код мира: <b>${esc(S.code)}</b></p>
-      <p class="sub">Управление: клик - идти/действовать, WASD - движение, 1/2/3 - способности и еда, E или пробел - действие, I - инвентарь, M - карта, Enter - чат.</p>`);
-    m.querySelector<HTMLInputElement>('.sv')!.oninput = (e) => setSfxVolume(Number((e.target as HTMLInputElement).value));
+      <p class="sub">Управление: клик - идти/действовать, WASD - движение, 1/2/3 - способности и еда, E или пробел - действие, I - инвентарь, M - карта, J - журнал, Enter - чат.</p>`);
+    m.querySelectorAll<HTMLInputElement>('[data-ch]').forEach(inp => inp.oninput = () => setVolume(inp.dataset.ch as never, Number(inp.value)));
     m.querySelector<HTMLInputElement>('.vv')!.oninput = (e) => {
       const v = Number((e.target as HTMLInputElement).value);
       this.voice?.setVolume(v);
@@ -480,7 +608,7 @@ export class Hud {
 
   confirmExit() {
     const m = this.modal('exit', 'Выйти из игры?', `
-      <p>Игра сохраняется только сном в доме. Всё, что сделано после последнего сна, будет потеряно.</p>
+      <p>Прогресс сохранится. Ваш герой уйдёт домой и ляжет спать, пока вы не вернётесь.</p>
       <div class="btns"><button class="stay">Остаться</button><button class="go danger">Выйти</button></div>`);
     m.querySelector<HTMLElement>('.stay')!.onclick = () => this.closeModal();
     m.querySelector<HTMLElement>('.go')!.onclick = () => { this.closeModal(); this.act.leave(); };

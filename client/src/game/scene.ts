@@ -1,13 +1,13 @@
 // Игровая сцена: карта, персонажи, монстры, управление, эффекты.
 import Phaser from 'phaser';
-import { ABILITIES, CLASSES, TILE } from '../../../shared/config.ts';
+import { ABILITIES, CLASSES, MONSTERS, TILE, TROPHIES } from '../../../shared/config.ts';
 import { LOCATIONS, type LocId } from '../../../shared/content.ts';
+import { MONSTER_ART, MONSTER_SHEET_KEYS, MUSIC, type MonArt } from './assets.ts';
 import {
   approachPoint, findPath, getMap, isExitPx, moveWithCollision, type MapObj, type ParsedMap,
 } from '../../../shared/maps.ts';
 import type { Fx, MonsterPub, PlayerPub } from '../../../shared/types.ts';
 import { drawFisherman, drawGroundTile, drawObject, drawSleeper, OBJ_SIZE, type ObjArt } from './art.ts';
-import { MONSTER_SHEETS } from './monsters.gen.ts';
 import { OCCLUDERS } from './occluders.gen.ts';
 import { F, HERO_K, HERO_SCALE, heroFrame, heroKey, heroTier, heroUrl, sheetOf } from './heroSprites.ts';
 import { HOUSE } from './house.gen.ts';
@@ -27,6 +27,7 @@ interface View {
   extra: Phaser.GameObjects.Graphics; // полоска здоровья, поплавок, тень героя
   spr?: Phaser.GameObjects.Sprite; // спрайт героя
   bed?: Phaser.GameObjects.Image; // кровать со спящим героем (дом)
+  revive?: { at: number; ms: number }; // напарник поднимает этого героя (полоска прогресса)
   atkKind?: 'sword' | 'bash' | 'cast';
   label?: Phaser.GameObjects.Text;
   x: number; y: number; tx: number; ty: number;
@@ -35,6 +36,7 @@ interface View {
   flashAt: number;
   deadAt: number;
   seen: number;
+  enragedAt?: number;
 }
 
 export interface HudApi {
@@ -44,6 +46,9 @@ export interface HudApi {
   toast(text: string): void;
   isTyping(): boolean;
 }
+
+/** Оверлеи режима разработчика. */
+export const DEBUG = { collisions: false, spawns: false, coords: false, objects: false };
 
 const RADIUS = 8;
 
@@ -61,7 +66,12 @@ const OBJ_ART: Partial<Record<MapObj['kind'], (o: MapObj) => ObjArt>> = {
   sharedChest: () => 'sharedChest',
   table: () => 'table',
   plant: () => 'plant',
+  stairs: () => 'stairs',
+  cage: () => 'cage',
 };
+
+/** Декорации-тайлы пещеры (непроходимые), временная графика. */
+const CAVE_DECO: Record<string, ObjArt> = { R: 'stalagmite', Q: 'crystal', I: 'torch', W: 'support', U: 'cart' };
 
 export class GameScene extends Phaser.Scene {
   hud!: HudApi;
@@ -77,6 +87,10 @@ export class GameScene extends Phaser.Scene {
   /** Живой костёр из кадров Димы: стоит на фоне починенной деревни. */
   private campfire?: Phaser.GameObjects.Sprite;
   private music?: Phaser.Sound.BaseSound;
+  private musicKey = '';
+  private debugG?: Phaser.GameObjects.Graphics;
+  private debugT?: Phaser.GameObjects.Text;
+  private trophyLayer: Phaser.GameObjects.GameObject[] = [];
   private fisherman?: { g: Phaser.GameObjects.Graphics; x: number; y: number };
   private views = new Map<string, View>();
   private camTarget!: Phaser.GameObjects.Zone;
@@ -106,13 +120,13 @@ export class GameScene extends Phaser.Scene {
     for (const k of [...TRASH_IMG, ...MATERIAL_IMG]) this.load.image(k, `assets/props/${k}.png`);
     for (const g of ['m', 'f']) this.load.image(`sleep_${g}`, `assets/house/sleep_${g}.png`);
     this.load.spritesheet('fireplace', 'assets/house/fireplace.png', { frameWidth: HOUSE.fireplace.w, frameHeight: HOUSE.fireplace.h });
-    for (const [k, s] of Object.entries(MONSTER_SHEETS)) this.load.spritesheet(`mon_${k}`, `assets/monsters/${k}.png`, { frameWidth: s.w, frameHeight: s.h });
+    for (const k of MONSTER_SHEET_KEYS) { const s = MONSTER_ART[k as never] as MonArt; this.load.spritesheet(`mon_${k}`, `assets/monsters/${k}.png`, { frameWidth: s.w, frameHeight: s.h }); }
     this.load.spritesheet('fireAnim', 'assets/props/fire_anim.png', { frameWidth: 130, frameHeight: 153 });
     for (const l of Object.values(LOCATIONS)) {
       for (const k of l.backdrop ?? []) if (k && !this.textures.exists(k)) this.load.image(k, `assets/${k}.jpg`);
     }
     for (const k of Object.keys(OCCLUDERS)) this.load.image(`${k}_fg`, `assets/${k}_fg.png`);
-    this.load.audio('music_village', 'assets/music/village.mp3');
+    for (const [k, f] of Object.entries(MUSIC)) this.load.audio(`music_${k}`, `assets/${f}`);
   }
 
   create() {
@@ -127,6 +141,8 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.startFollow(this.camTarget, true, 0.15, 0.15);
     this.cameras.main.setBackgroundColor('#1b2a1b');
     this.marker = this.add.graphics().setDepth(5);
+    this.debugG = this.add.graphics().setDepth(1e6 + 5);
+    this.debugT = this.add.text(0, 0, '', { fontFamily: 'monospace', fontSize: '11px', color: '#00ff88', stroke: '#000', strokeThickness: 3 }).setDepth(1e6 + 6).setScrollFactor(0);
     this.targetRing = this.add.graphics().setDepth(4);
     this.keys = this.input.keyboard!.addKeys('W,A,S,D,UP,DOWN,LEFT,RIGHT', false) as Record<string, Phaser.Input.Keyboard.Key>;
     this.input.mouse?.disableContextMenu();
@@ -160,7 +176,7 @@ export class GameScene extends Phaser.Scene {
     for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
       const ch = m.ground[y][x];
       const nb = (dx: number, dy: number) => m.ground[y + dy]?.[x + dx] ?? (raw[y + dy]?.[x + dx] ?? 'T');
-      drawGroundTile(p, ch, x * TILE, y * TILE, x, y, nb);
+      drawGroundTile(p, ch, x * TILE, y * TILE, x, y, nb, LOCATIONS[id].theme);
     }
     g.generateTexture(key, m.w * TILE, m.h * TILE);
     g.destroy();
@@ -202,7 +218,9 @@ export class GameScene extends Phaser.Scene {
       const ch = raw[ty][tx];
       if (backdrop && ch !== 'E') continue;
       const bx = tx * TILE + TILE / 2, by = ty * TILE + TILE;
-      if (ch === 'T') {
+      if (CAVE_DECO[ch] && (LOCATIONS[loc].theme || ch !== 'R')) {
+        add(this.add.image(bx, by, CAVE_DECO[ch]).setOrigin(0.5, 1).setDepth(by));
+      } else if (ch === 'T') {
         const art: ObjArt = (tx * 7 + ty * 3) % 4 === 0 ? 'tree2' : 'tree';
         add(this.add.image(bx + ((tx * 13 + ty * 7) % 9) - 4, by + 4, art).setOrigin(0.5, 1).setDepth(by));
       } else if (ch === 'R') add(this.add.image(bx, by, 'rock').setOrigin(0.5, 1).setDepth(by));
@@ -259,11 +277,11 @@ export class GameScene extends Phaser.Scene {
         this.campfire.play('fireAnim');
         continue;
       }
-      if (backdrop && (o.kind === 'bed' || o.kind === 'sharedChest')) continue; // уже на картинке дома
+      if (backdrop && (o.kind === 'bed' || o.kind === 'sharedChest' || o.kind === 'smith')) continue; // уже на картинке
       const artFn = OBJ_ART[o.kind];
       if (!artFn) continue;
       const by = o.kind === 'bed' ? o.y + TILE * 1.5 : o.y + TILE / 2;
-      const img = add(this.add.image(o.x, by, artFn(o)).setOrigin(0.5, 1).setDepth(o.kind === 'bed' ? o.y : by));
+      const img = add(this.add.image(o.x, by, artFn(o)).setOrigin(0.5, 1).setDepth(o.kind === 'bed' ? o.y : o.kind === 'stairs' ? -9000 : by));
       this.objSprites.set(o.id, img);
       if (o.kind === 'campfire') {
         this.flame = add(this.add.graphics().setDepth(by + 1));
@@ -281,13 +299,14 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
+    if (loc === 'house') this.showTrophies();
     const cam = this.cameras.main;
     if (LOCATIONS[loc].indoor) cam.removeBounds().setBackgroundColor('#000000'); // комната целиком посреди чёрного экрана
     else cam.setBounds(0, 0, m.w * TILE, m.h * TILE).setBackgroundColor('#1b2a1b');
     this.fitZoom();
     if (!LOCATIONS[loc].indoor) { this.camTarget.setPosition(x, y); cam.centerOn(x, y); }
     this.refreshObjects();
-    if (loc === 'forest' || loc === 'lake' || loc === 'cave') this.hud.hint('attack');
+    if (LOCATIONS[loc].spawns.length) this.hud.hint('attack');
   }
 
   private fog(x: number, y: number) {
@@ -329,16 +348,35 @@ export class GameScene extends Phaser.Scene {
     cam.setZoom(outdoorZoom(mw, mh));
   }
 
-  /** Музыка отстроенной деревни (с кузнецом и без): по кругу без остановки, пока герой в деревне. */
-  private updateMusic(on: boolean) {
-    if (!on) { this.music?.stop(); return; }
+  /** Трофеи побеждённых боссов у стены дома (временные значки, позже - спрайты). */
+  showTrophies() {
+    for (const o of this.trophyLayer) o.destroy();
+    this.trophyLayer = [];
+    if (this.loc !== 'house') return;
+    (S.world?.trophies ?? []).forEach((id, i) => {
+      const t = TROPHIES[id];
+      if (!t) return;
+      const x = 405 + i * 26, y = 296;
+      const stand = this.add.rectangle(x, y, 20, 6, 0x6b4423).setDepth(y - 1);
+      const ico = this.add.text(x, y - 3, t.icon, { fontSize: '18px' }).setOrigin(0.5, 1).setDepth(y);
+      this.trophyLayer.push(stand, ico);
+      this.layer.push(stand, ico);
+    });
+  }
+
+  /** Фоновая музыка локации (LocationDef.music, файлы в MUSIC). Деревня играет только отстроенная. Нет файла - тишина. */
+  private updateMusic(key: string | null) {
+    const k = key && this.cache.audio.exists(`music_${key}`) ? key : '';
+    if (k !== this.musicKey) { this.music?.stop(); this.music?.destroy(); this.music = undefined; this.musicKey = k; }
+    if (!k) return;
     if (!this.music) {
-      this.music = this.sound.add('music_village', { loop: true });
-      onVolumeChange(() => (this.music as Phaser.Sound.WebAudioSound | undefined)?.setVolume(musicVolume()));
+      this.music = this.sound.add(`music_${k}`, { loop: true });
+      if (!this.volHooked) { this.volHooked = true; onVolumeChange(() => (this.music as Phaser.Sound.WebAudioSound | undefined)?.setVolume(musicVolume())); }
     }
     (this.music as Phaser.Sound.WebAudioSound).setVolume(musicVolume());
     if (!this.music.isPlaying) this.music.play();
   }
+  private volHooked = false;
 
   /** Состояние объектов (мусор убран, дом починен и т.п.). */
   refreshObjects() {
@@ -349,6 +387,7 @@ export class GameScene extends Phaser.Scene {
       if (o.kind === 'trash' || o.kind === 'material') img.setVisible(!debrisGone(o, os));
       if (o.kind === 'gate') img.setTexture(os.gate === 'repaired' ? 'gateFixed' : 'gateBroken');
       if (o.kind === 'fishSpot') img.setVisible(!!S.world?.flags.fishing);
+      if (o.kind === 'cage') img.setTexture(os.cage === 'open' ? 'cageOpen' : 'cage');
     }
     const bd = LOCATIONS[this.loc].backdrop;
     if (this.backdrop && bd) {
@@ -358,7 +397,8 @@ export class GameScene extends Phaser.Scene {
     }
     // на обоих фонах деревни нарисованный огонь стёрт, горит анимация из кадров Димы
     this.campfire?.setVisible(os.campfire === 'lit' || os.house === 'repaired');
-    this.updateMusic(this.loc === 'village' && os.house === 'repaired');
+    this.updateMusic(this.loc === 'village' && os.house !== 'repaired' ? null : LOCATIONS[this.loc].music ?? null);
+    if (this.loc === 'house' && this.trophyLayer.length !== (S.world?.trophies.length ?? 0) * 2) this.showTrophies();
     if (this.building && this.loc === 'village') this.building.setTexture(os.house === 'repaired' ? 'houseFixed' : 'houseBroken');
     const fixed = os.gate === 'repaired';
     for (const o of this.layer) {
@@ -422,9 +462,11 @@ export class GameScene extends Phaser.Scene {
     for (const o of this.map.objects) {
       if ((o.kind === 'trash' || o.kind === 'material') && debrisGone(o, os)) continue;
       if (o.kind === 'table' || o.kind === 'plant') continue;
+      if (o.flag && !S.world?.flags[o.flag]) continue;
       if (o.kind === 'fishSpot' && !S.world?.flags.fishing) continue;
       let cx = o.x, cy = o.y, rx = 20, ry = 22;
-      if (o.kind === 'fisherman') { cy = o.y - 8; ry = 26; }
+      if (o.kind === 'fisherman' || o.kind === 'smith') { cy = o.y - 8; ry = 26; }
+      if (o.kind === 'cage') { cy = o.y - 20; rx = 36; ry = 40; }
       if (o.kind === 'trash' || o.kind === 'material') { cy = o.y - 4; rx = 36; ry = 28; }
       if (o.kind === 'sharedChest') { cx = o.x - 10; cy = o.y - 14; rx = 26; ry = 26; } // сундук на картинке дома
       if (o.kind === 'bed') { cx = o.x - 48; cy = o.slot ? o.y : o.y - 32; rx = 64; ry = 44; } // вся кровать на картинке дома
@@ -453,6 +495,9 @@ export class GameScene extends Phaser.Scene {
     const a = this.pending;
     this.pending = null;
     if (!a) return;
+    // сначала точная позиция, потом действие: иначе догоняющая позиция приходит после начала рыбалки
+    socketEmit('pos', { x: Math.round(this.me.x * 10) / 10, y: Math.round(this.me.y * 10) / 10, dir: this.me.dir, moving: false });
+    this.lastSend = performance.now(); this.sentMoving = false;
     if (a.type === 'interact') socketEmit('interact', { id: a.id });
     if (a.type === 'revive') socketEmit('revive', { slot: a.slot });
   }
@@ -507,6 +552,31 @@ export class GameScene extends Phaser.Scene {
       f.g.clear(); drawFisherman(new GfxPainter(f.g), t); f.g.setPosition(f.x, f.y).setDepth(f.y);
     }
     this.updateContext();
+    this.drawDebug();
+  }
+
+  /** Режим разработчика: коллизии, зоны появления, точки взаимодействия, координаты. */
+  private drawDebug() {
+    const g = this.debugG;
+    if (!g) return;
+    g.clear();
+    const any = DEBUG.collisions || DEBUG.spawns || DEBUG.objects;
+    if (any) {
+      const m = this.map;
+      if (DEBUG.collisions) for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) {
+        if (m.blocked[y][x]) g.fillStyle(0xff0000, 0.25).fillRect(x * TILE, y * TILE, TILE, TILE);
+        else if (m.exits[y][x]) g.fillStyle(0x00aaff, 0.3).fillRect(x * TILE, y * TILE, TILE, TILE);
+      }
+      if (DEBUG.spawns) for (const sp of LOCATIONS[this.loc].spawns) {
+        g.lineStyle(2, 0xffff00, 0.8).strokeRect(sp.zone.x * TILE, sp.zone.y * TILE, sp.zone.w * TILE, sp.zone.h * TILE);
+      }
+      if (DEBUG.objects) for (const o of m.objects) g.lineStyle(2, 0x00ff88, 0.9).strokeCircle(o.x, o.y, 10);
+    }
+    if (this.debugT) {
+      const on = DEBUG.coords;
+      this.debugT.setVisible(on).setPosition(8, this.scale.height - 40);
+      if (on) this.debugT.setText(`${this.loc}  x=${Math.round(this.me.x)} y=${Math.round(this.me.y)}  тайл ${Math.floor(this.me.x / TILE)},${Math.floor(this.me.y / TILE)}`);
+    }
   }
 
   private updateMe(dt: number) {
@@ -558,7 +628,7 @@ export class GameScene extends Phaser.Scene {
         const step = speed * dt;
         if (d <= step) {
           this.me.x = pt.x; this.me.y = pt.y; this.path.shift();
-          if (!this.path.length) this.runPending();
+          if (!this.path.length) { this.me.moving = false; this.runPending(); }
         } else {
           const np = moveWithCollision(this.map, this.me.x, this.me.y, (ddx / d) * step, (ddy / d) * step, RADIUS);
           if (np.x === this.me.x && np.y === this.me.y) { this.path = []; this.pending = null; }
@@ -733,6 +803,32 @@ export class GameScene extends Phaser.Scene {
     if (pl.status === 'reconnecting') spr.setAlpha(0.5);
     const label = pl.status === 'reconnecting' ? `${pl.name} (нет связи)` : pl.pose === 'downed' ? `${pl.name} - без сознания` : pl.name;
     v.label?.setPosition(v.x, v.y - 46 * HERO_K).setDepth(1e6).setText(label).setAlpha(1).setColor(pl.slot === S.slot ? '#fff6c0' : '#ffffff');
+    // ступень снаряжения: улучшенное поблёскивает, адское в белом магическом пламени (временно, до спрайтов)
+    const gearTier = Math.max(-1, ...Object.values(pl.equip).map(n => n ?? -1));
+    if (gearTier >= 1 && pl.pose !== 'downed') {
+      const hx = v.x + (v.dir === 1 ? -12 : 12) * HERO_K, hy = v.y - 22 * HERO_K;
+      if (gearTier === 1) {
+        const a = 0.5 + Math.sin(t * 4 + v.x) * 0.5;
+        g.fillStyle(0xffffff, a).fillCircle(hx - v.x, hy - v.y - 6, 1.6);
+        g.fillStyle(0xfff0a0, 1 - a).fillCircle(hx - v.x + 4, hy - v.y + 4, 1.2);
+      } else {
+        for (let i = 0; i < 5; i++) {
+          const ph = (t * 1.8 + i / 5) % 1;
+          g.fillStyle(0xffffff, 0.8 * (1 - ph)).fillCircle(hx - v.x + Math.sin(t * 6 + i) * 3, hy - v.y - ph * 18, 2.4 * (1 - ph) + 0.6);
+        }
+        g.fillStyle(0xdff4ff, 0.18).fillCircle(0, -20 * HERO_K, 16 * HERO_K);
+      }
+      g.setDepth(v.y + 1);
+    }
+    // полоска подъёма напарником
+    if (pl.pose === 'downed' && v.revive) {
+      const k = Math.min(1, 1 - (v.revive.at - performance.now()) / v.revive.ms);
+      if (k >= 1) v.revive = undefined;
+      else {
+        v.extra.fillStyle(0x000000, 0.6).fillRect(v.x - 21, v.y - 40 * HERO_K, 42, 6);
+        v.extra.fillStyle(0x90ffb0).fillRect(v.x - 20, v.y - 40 * HERO_K + 1, 40 * k, 4).setDepth(1e6 - 1);
+      }
+    } else v.revive = undefined;
     // поплавок
     if (pl.pose === 'fish' && pl.fishSpot && pl.fishPhase === 'wait') {
       const o = this.map.objects.find(o => o.id === pl.fishSpot);
@@ -756,13 +852,16 @@ export class GameScene extends Phaser.Scene {
       if (a <= 0) { v.spr?.setVisible(false); return; }
     } else g.setAlpha(now - v.flashAt < 140 ? 0.5 : 1).setVisible(true);
     // спрайт из листа Димы (tools/monster_sheet.py): кадр по направлению, при ходьбе подпрыгивает, мёртвый лежит на боку
-    const s = MONSTER_SHEETS[m.kind];
-    if (!v.spr) v.spr = this.add.sprite(v.x, v.y, `mon_${m.kind}`).setScale(s.scale).setOrigin(0.5, (s.h - s.foot) / s.h);
+    // единый каталог (assets.ts): лист, оттенок и масштаб; новые монстры пока перекрашенные старые
+    const s = MONSTER_ART[m.kind];
+    if (!v.spr) v.spr = this.add.sprite(v.x, v.y, `mon_${s.sheet}`).setScale(s.scale).setOrigin(0.5, (s.h - s.foot) / s.h);
     const hop = m.moving && !m.dead ? Math.abs(Math.sin((t + v.id.length) * 12)) * 2 : 0;
+    const enraged = v.enragedAt && !m.dead;
     v.spr.setFrame(m.dead ? 1 : v.dir).setPosition(v.x, v.y - hop).setDepth(v.y).setAlpha(g.alpha).setVisible(g.visible)
-      .setRotation(m.dead ? -Math.PI / 2 : 0).setTint(m.dead ? 0x888888 : 0xffffff);
+      .setRotation(m.dead ? -Math.PI / 2 : 0).setTint(m.dead ? 0x888888 : enraged ? 0xff7070 : s.tint ?? 0xffffff);
     v.extra.fillStyle(0x000000, 0.25).fillEllipse(v.x, v.y, (s.w * s.scale) * 0.7, 8).setDepth(-8000); // тень
-    if (!m.dead && (m.hp < m.maxHp || this.target === m.id)) {
+    if (MONSTERS[m.kind].boss && !m.dead) v.extra.lineStyle(2, 0xffc040, 0.6).strokeEllipse(v.x, v.y, s.w * s.scale * 0.8, 14);
+    if (!m.dead && (m.hp < m.maxHp || this.target === m.id) && !MONSTERS[m.kind].boss) {
       const w = 26, y = v.y - (s.h - s.foot) * s.scale - 6;
       v.extra.fillStyle(0x000000, 0.6).fillRect(v.x - w / 2 - 1, y - 1, w + 2, 5);
       v.extra.fillStyle(0xd83a3a).fillRect(v.x - w / 2, y, (w * m.hp) / m.maxHp, 3);
@@ -904,6 +1003,64 @@ export class GameScene extends Phaser.Scene {
         sfx('collect');
         return;
       }
+      case 'telegraph': { // опасная область: заливка растёт до удара
+        const ring = this.add.ellipse(f.x, f.y, f.r * 2, f.r * 1.2).setStrokeStyle(2, 0xff3020, 0.9).setFillStyle(0xff2010, 0.12).setDepth(-7000);
+        const fill = this.add.ellipse(f.x, f.y, 2, 1.2, 0xff4020, 0.35).setDepth(-6999);
+        this.tweens.add({ targets: fill, width: f.r * 2, height: f.r * 1.2, duration: f.ms, onComplete: () => { ring.destroy(); fill.destroy(); } });
+        sfx('warn');
+        return;
+      }
+      case 'slam': {
+        this.puff(f.x, f.y, 0xbba080, 14);
+        const ring = this.add.ellipse(f.x, f.y, f.r * 2, f.r * 1.2, 0xffd080, 0.5).setDepth(-6998);
+        this.tweens.add({ targets: ring, alpha: 0, scale: 1.2, duration: 400, onComplete: () => ring.destroy() });
+        this.cameras.main.shake(150, 0.005);
+        sfx('slam');
+        return;
+      }
+      case 'proj': { // стрела гоблина-лучника
+        const fp = this.posOf(f.from), tp = this.posOf(f.target);
+        if (!fp || !tp) return;
+        const ang = Math.atan2(tp.y - fp.y, tp.x - fp.x);
+        const arrow = this.add.rectangle(fp.x, fp.y - 20, 14, 2, 0xe8d8b0).setRotation(ang).setDepth(1e5);
+        this.tweens.add({ targets: arrow, x: tp.x, y: tp.y - 18, duration: 200, onComplete: () => arrow.destroy() });
+        sfx('arrow');
+        return;
+      }
+      case 'summon': {
+        const tp = this.posOf(f.target) ?? this.views.get(f.target);
+        if (tp) this.puff(tp.x, tp.y, 0x806040, 10);
+        return;
+      }
+      case 'enrage': {
+        const v = this.views.get(f.target);
+        if (v) { v.enragedAt = performance.now(); this.floatText(v.x, v.y - 70, 'В ярости!', '#ff6040', 16); }
+        this.cameras.main.flash(200, 255, 60, 40);
+        return;
+      }
+      case 'trophy': sfx('quest'); return;
+      case 'upgrade': {
+        const tp = this.posOf(`p${f.slot}`);
+        if (tp) { this.floatText(tp.x, tp.y - 70, `${f.item}: ступень ${f.tier + 1}!`, '#ffe9a0', 14); this.puff(tp.x, tp.y - 20, 0xffe0a0, 12); }
+        sfx('forge');
+        return;
+      }
+      case 'give': {
+        const tp = this.posOf(`p${f.to}`);
+        if (tp) this.floatText(tp.x, tp.y - 70, f.text, '#ffe9a0', 12);
+        sfx('collect');
+        return;
+      }
+      case 'reviveStart': {
+        const v = this.views.get(`p${f.slot}`);
+        if (v) v.revive = { at: performance.now() + f.ms, ms: f.ms };
+        return;
+      }
+      case 'reviveCancel': {
+        const v = this.views.get(`p${f.slot}`);
+        if (v) { v.revive = undefined; this.floatText(v.x, v.y - 60, 'Подъём сорван', '#ff9090', 12); }
+        return;
+      }
     }
   }
 
@@ -929,6 +1086,7 @@ export class GameScene extends Phaser.Scene {
     for (const o of this.map.objects) {
       if ((o.kind === 'trash' || o.kind === 'material') && debrisGone(o, os)) continue;
       if (o.kind === 'table' || o.kind === 'plant') continue;
+      if (o.flag && !S.world?.flags[o.flag]) continue;
       if (o.kind === 'fishSpot' && !S.world?.flags.fishing) continue;
       if (o.kind === 'bed' && o.slot !== S.slot) continue;
       const d = Math.hypot(o.x - this.me.x, o.y - this.me.y);
@@ -941,6 +1099,7 @@ export class GameScene extends Phaser.Scene {
       campfire: os.campfire === 'lit' ? 'Костёр' : 'Разжечь костёр', house: os.house === 'repaired' ? 'Войти в дом' : 'Починить дом',
       bed: 'Лечь спать', sharedChest: 'Открыть сундук',
       fisherman: 'Поговорить', fishSpot: 'Рыбачить', table: null, plant: null, houseExit: null,
+      stairs: 'Спуститься ниже', cage: os.cage === 'open' ? null : 'Открыть клетку', smith: S.world?.flags.forge ? 'Кузница' : 'Поговорить',
     } as Record<string, string | null>)[o.kind];
     if (!label) return this.hud.setContext(null);
     this.hud.setContext(label, () => { const pt = approachPoint(this.map, o, this.me.x, this.me.y); this.goDo({ type: 'interact', id: o.id }, pt.x, pt.y); });

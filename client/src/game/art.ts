@@ -27,7 +27,8 @@ export type ObjArt =
   | 'tree' | 'tree2' | 'rock' | 'bush' | 'sign' | 'campfire' | 'trash0' | 'trash1' | 'trash2'
   | 'material0' | 'material1' | 'material2' | 'gateBroken' | 'gateFixed' | 'bed0' | 'bed1'
   | 'sharedChest' | 'table' | 'plant' | 'houseBroken' | 'houseFixed' | 'hut'
-  | 'fenceH' | 'fenceV' | 'fenceHBroken' | 'fenceVBroken';
+  | 'fenceH' | 'fenceV' | 'fenceHBroken' | 'fenceVBroken'
+  | 'stalagmite' | 'crystal' | 'torch' | 'support' | 'cart' | 'stairs' | 'cage' | 'cageOpen';
 
 /** Размер текстуры и точка привязки (низ по центру = основание объекта). */
 export const OBJ_SIZE: Record<ObjArt, [number, number]> = {
@@ -36,6 +37,8 @@ export const OBJ_SIZE: Record<ObjArt, [number, number]> = {
   gateBroken: [36, 30], gateFixed: [36, 30], bed0: [32, 58], bed1: [32, 58],
   sharedChest: [36, 28], table: [66, 36], plant: [24, 34], houseBroken: [232, 190], houseFixed: [232, 200],
   hut: [136, 150], fenceH: [32, 26], fenceV: [12, 34], fenceHBroken: [32, 26], fenceVBroken: [12, 34],
+  stalagmite: [30, 44], crystal: [30, 40], torch: [16, 40], support: [34, 52], cart: [40, 30], stairs: [40, 34],
+  cage: [72, 76], cageOpen: [72, 76],
 };
 
 export function drawObject(p: Painter, art: ObjArt) {
@@ -66,6 +69,56 @@ export function drawObject(p: Painter, art: ObjArt) {
       p.circle(cx - 8, by - 11, 10, 0x3a7d34); p.circle(cx + 8, by - 11, 10, 0x3a7d34); p.circle(cx, by - 17, 11, 0x4b9440);
       p.circle(cx - 5, by - 19, 3, 0xd04545); p.circle(cx + 6, by - 13, 3, 0xd04545); p.circle(cx + 1, by - 9, 2.5, 0xd04545);
       break;
+    // ---- пещера (временная графика) ----
+    case 'stalagmite':
+      p.ellipse(cx, by - 3, 26, 8, 0x000000, 0.3);
+      p.poly([cx - 12, by - 3, cx + 12, by - 3, cx + 3, by - 42, cx - 2, by - 40], 0x6e665c);
+      p.poly([cx - 12, by - 3, cx - 2, by - 3, cx - 2, by - 40], 0x857c70);
+      break;
+    case 'crystal':
+      p.ellipse(cx, by - 3, 26, 8, 0x000000, 0.3);
+      p.circle(cx, by - 16, 16, 0x7fd4ff, 0.15);
+      p.poly([cx - 10, by - 2, cx - 4, by - 30, cx + 1, by - 2], 0x5ab4e8);
+      p.poly([cx - 2, by - 2, cx + 4, by - 38, cx + 10, by - 2], 0x8fdcff);
+      p.poly([cx + 4, by - 38, cx + 7, by - 20, cx + 10, by - 2], 0xd8f4ff, 0.8);
+      break;
+    case 'torch':
+      p.rect(cx - 2, by - 26, 4, 26, WOOD);
+      p.circle(cx, by - 30, 10, 0xffb040, 0.2);
+      p.poly([cx - 5, by - 26, cx + 5, by - 26, cx, by - 40], 0xff8a20);
+      p.poly([cx - 2, by - 26, cx + 3, by - 26, cx, by - 34], 0xffe070);
+      break;
+    case 'support':
+      p.rect(cx - 15, by - 50, 5, 50, 0x6b4423); p.rect(cx + 10, by - 50, 5, 50, 0x6b4423);
+      p.rect(cx - 17, by - 52, 34, 6, 0x8a5a2b);
+      break;
+    case 'cart':
+      p.ellipse(cx, by - 3, 38, 8, 0x000000, 0.3);
+      p.poly([cx - 18, by - 24, cx + 18, by - 24, cx + 14, by - 8, cx - 14, by - 8], 0x6a6a72);
+      p.rect(cx - 16, by - 26, 32, 4, 0x4a4a52);
+      p.circle(cx - 10, by - 6, 5, 0x333333); p.circle(cx + 10, by - 6, 5, 0x333333);
+      p.ellipse(cx, by - 25, 26, 6, 0x9a8a70);
+      break;
+    case 'stairs':
+      p.ellipse(cx, by - 14, 40, 26, 0x14100c);
+      for (let i = 0; i < 4; i++) p.rect(cx - 14 + i * 2, by - 24 + i * 5, 28 - i * 4, 3, 0x6e665c);
+      p.ellipse(cx, by - 14, 40, 26, 0xffffff, 0.06);
+      break;
+    case 'cage':
+    case 'cageOpen': {
+      p.ellipse(cx, by - 4, 66, 14, 0x000000, 0.3);
+      p.rect(cx - 32, by - 8, 64, 6, 0x4a4a52);
+      p.rect(cx - 32, by - 72, 64, 6, 0x4a4a52);
+      for (let i = 0; i < 9; i++) {
+        const open = art === 'cageOpen' && i >= 3 && i <= 5;
+        if (!open) p.rect(cx - 30 + i * 7.5, by - 68, 3, 62, 0x7a7a84);
+      }
+      if (art === 'cage') { // кузнец за решёткой
+        p.circle(cx, by - 46, 8, SKIN); p.rect(cx - 9, by - 38, 18, 24, 0x6b4a2a); p.rect(cx - 8, by - 42, 16, 4, 0x5a3a1a);
+        for (let i = 3; i <= 5; i++) p.rect(cx - 30 + i * 7.5, by - 68, 3, 62, 0x9a9aa4);
+      }
+      break;
+    }
     case 'sign':
       p.rect(cx - 2, by - 30, 4, 30, 0x6b4423);
       p.rect(cx - 14, by - 32, 28, 13, 0x9c6b3f);
@@ -220,9 +273,41 @@ function drawHut(p: Painter, w: number, h: number) {
 
 // ---------- земля ----------
 
-export function drawGroundTile(p: Painter, ch: string, x: number, y: number, tx: number, ty: number, nb: (dx: number, dy: number) => string) {
+/** Цвета этажа пещеры: пол, стена, подсветка (LocationDef.theme). */
+export interface GroundTheme { floor: number; wall: number; accent: number }
+
+const shade = (c: number, k: number) => {
+  const f = (v: number) => Math.max(0, Math.min(255, Math.round(v * k)));
+  return (f((c >> 16) & 255) << 16) | (f((c >> 8) & 255) << 8) | f(c & 255);
+};
+
+function caveTile(p: Painter, ch: string, x: number, y: number, r: (s: number) => number, nb: (dx: number, dy: number) => string, th: GroundTheme) {
+  const T = 32;
+  const solid = (c: string) => c === 'X';
+  if (ch === 'X') {
+    p.rect(x, y, T, T, th.wall);
+    if (!solid(nb(0, 1))) { // край скалы над полом: светлый срез
+      p.rect(x, y + T - 10, T, 10, shade(th.wall, 1.7));
+      p.rect(x, y + T - 10, T, 2, shade(th.wall, 2.1));
+    }
+    if (r(3) > 0.7) p.rect(x + r(4) * 24, y + r(5) * 20, 6, 4, shade(th.wall, 1.3));
+    return;
+  }
+  if (ch === '~') {
+    p.rect(x, y, T, T, 0x1f4a66);
+    if (r(5) > 0.6) p.rect(x + r(6) * 20, y + r(7) * 26, 8, 2, 0x4f8ab0);
+    return;
+  }
+  p.rect(x, y, T, T, r(1) > 0.5 ? th.floor : shade(th.floor, 1.07));
+  for (let i = 0; i < 4; i++) p.rect(x + r(10 + i) * 28, y + r(20 + i) * 28, 3, 2, shade(th.floor, r(30 + i) > 0.5 ? 0.82 : 1.2));
+  if (ch === 'E') p.rect(x, y, T, T, 0x000000, 0.25);
+  if (solid(nb(0, -1))) p.rect(x, y, T, 4, 0x000000, 0.25); // тень от стены сверху
+}
+
+export function drawGroundTile(p: Painter, ch: string, x: number, y: number, tx: number, ty: number, nb: (dx: number, dy: number) => string, theme?: GroundTheme) {
   const T = 32;
   const r = (s: number) => hash(tx, ty, s);
+  if (theme) { caveTile(p, ch, x, y, r, nb, theme); return; }
   const grass = () => {
     p.rect(x, y, T, T, r(1) > 0.5 ? 0x5e9c46 : 0x62a249);
     for (let i = 0; i < 5; i++) p.rect(x + r(10 + i) * 30, y + r(20 + i) * 30, 2, 3, r(30 + i) > 0.5 ? 0x4f8a3a : 0x74b55a);

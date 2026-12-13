@@ -1,16 +1,18 @@
 // Живой мир одной пары игроков. Сервер - единственный источник правды по бою, опыту, луту и заданиям.
 import type { Server, Socket } from 'socket.io';
 import {
-  ABILITIES, CLASSES, CLASS_SLOTS, EQUIPMENT, FISH_BITE_MAX, FISH_BITE_MIN, FISH_CATCH_CHANCE, FISH_TABLE, FISH_XP,
-  ITEMS, KO_HOME_HP_PCT, MEAT_COOLDOWN, MEAT_HEAL_PCT, MONSTERS, RECONNECT_GRACE_MS, REVIVE_HP_PCT, SNAPSHOT_MS,
-  TICK_MS, TIER_MULT, TILE, xpLevelFactor, xpToNext, type ItemId, type MonsterDef, type MonsterKind, type SlotId,
+  ABILITIES, AUTOSAVE_MS, CLASSES, CLASS_SLOTS, COOK_RECIPES, EQUIPMENT, FISH_BITE_MAX, FISH_BITE_MIN, FISH_CATCH_CHANCE,
+  FISH_TABLE, FISH_XP, FOOD_ORDER, FORGE_TIERS, ITEMS, KO_HOME_HP_PCT, MAX_LEVEL, MEAT_COOLDOWN, MONSTERS,
+  RECONNECT_GRACE_MS, REVIVE_HP_PCT, SNAPSHOT_MS, TICK_MS, TIER_MULT, TILE, TROPHIES, reviveDelay, xpLevelFactor, xpToNext,
+  type ItemId, type MonsterDef, type MonsterKind, type SlotId,
 } from '../../shared/config.ts';
-import { FISHERMAN_LINES, LOCATIONS, QUESTS, type LocId, type StepDef } from '../../shared/content.ts';
+import { CAVE_FLOOR_COUNT, caveFlag, caveFloorOf, caveId } from '../../shared/caves.ts';
+import { FISHERMAN_LINES, LOCATIONS, QUESTS, SMITH_LINES, type LocId, type StepDef } from '../../shared/content.ts';
 import { approachPoint, circleBlocked, reachOf, findPath, getMap, isExitPx, lineClear, moveWithCollision, type ParsedMap } from '../../shared/maps.ts';
 import type {
-  Fx, MePriv, MonsterPub, PlayerPub, PlayerSave, Pose, Snapshot, WorldFile, WorldPub, WorldSave,
+  Fx, MePriv, MonsterPub, PlayerPub, PlayerSave, Pose, Snapshot, WorldFile, WorldPub, WorldSave, WorldStats,
 } from '../../shared/types.ts';
-import { pid } from '../../shared/types.ts';
+import { pid, SAVE_VERSION } from '../../shared/types.ts';
 import { writeWorld } from './store.ts';
 
 interface PState extends PlayerSave {
@@ -25,6 +27,12 @@ interface PState extends PlayerSave {
   sleepReady: boolean;
   fishing: null | { spot: string; phase: 'idle' | 'wait'; biteAt: number };
   downedAt: number;
+  /** Где герой сел или начал рыбачить: мелкие поправки позиции позу не сбрасывают. */
+  anchor: { x: number; y: number } | null;
+  /** Этот герой поднимает напарника. */
+  reviving: { target: number; at: number } | null;
+  /** Сколько раз героя поднимали за игровой день (задержка растёт, сон сбрасывает). */
+  revived: number;
 }
 
 interface Mon {
@@ -36,14 +44,20 @@ interface Mon {
   wanderAt: number; goal: { x: number; y: number } | null;
   path: { x: number; y: number }[]; pathAt: number;
   fleeUntil: number; tiredUntil: number; dir: number; moving: boolean;
+  summoned: boolean;
+  /** Объявленный опасный удар: бьёт по кругу в момент at. */
+  cast: { x: number; y: number; r: number; mult: number; at: number } | null;
+  engagedAt: number; nextSlam: number; nextAoe: number; nextSummon: number; enraged: boolean;
 }
 
 const NO_SPEED_CHECK = process.env.TEST_NO_SPEED === '1'; // только для автотестов
 const SPAWNABLE = new Set(['.', ',', ':']);
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by);
-const WORLD_LOCS: LocId[] = ['village', 'forest', 'lake', 'cave'];
-const UNLOCK: Partial<Record<LocId, string>> = { forest: 'unlock_forest', lake: 'unlock_lake', cave: 'unlock_cave' };
+const WORLD_LOCS: LocId[] = (Object.keys(LOCATIONS) as LocId[]).filter(l => l !== 'edge' && l !== 'house');
+/** Режим разработчика: только при DEV_MODE=1 у сервера, обычным игрокам недоступен. */
+export const DEV_MODE = process.env.DEV_MODE === '1';
+const emptyStats = (startedAt: number): WorldStats => ({ startedAt, kills: 0, fish: 0, veggies: 0, bosses: 0, rescued: 0, cooked: 0 });
 
 export class WorldRuntime {
   readonly room: string;
@@ -54,14 +68,27 @@ export class WorldRuntime {
   private tickTimer: NodeJS.Timeout;
   private snapTimer: NodeJS.Timeout;
   private lastTick = Date.now();
+  private saveTimer: NodeJS.Timeout;
+  /** Есть несохранённые изменения: автосохранение запишет их в течение AUTOSAVE_MS. */
+  private dirty = false;
 
   constructor(private io: Server, public wf: WorldFile, private onUnload: (rt: WorldRuntime) => void) {
     this.room = `w:${wf.meta.id}`;
     this.w = structuredClone(wf.save!);
-    for (const loc of WORLD_LOCS) this.respawn(loc, true);
+    this.w.stats ??= emptyStats(wf.meta.createdAt);
+    this.w.trophies ??= [];
+    for (const loc of WORLD_LOCS) {
+      const saved = this.w.mobs?.[loc];
+      if (saved && LOCATIONS[loc].respawn !== 'none') this.restoreMobs(loc, saved);
+      else this.respawn(loc, true);
+    }
     this.tickTimer = setInterval(() => this.tick(), TICK_MS);
     this.snapTimer = setInterval(() => this.sendSnapshots(), SNAPSHOT_MS);
+    this.saveTimer = setInterval(() => { if (this.dirty) this.save(); }, AUTOSAVE_MS);
   }
+
+  private get journal() { return this.w.stats!; }
+  private touch() { this.dirty = true; }
 
   // ---------------- подключение ----------------
 
@@ -79,7 +106,9 @@ export class WorldRuntime {
       p = {
         ...saved, loc: 'village', x: 0, y: 0, dir: 0, moving: false, pose: 'idle', socket, disconnectedAt: 0,
         lastPosAt: Date.now(), attackTarget: null, cds: {}, sleepReady: false, fishing: null, downedAt: 0,
+        anchor: null, reviving: null, revived: 0,
       };
+      p.hp = Math.min(Math.max(1, p.hp), this.stats(p).maxHp);
       this.placeAtHome(p);
       this.players.set(slot, p);
     }
@@ -107,10 +136,11 @@ export class WorldRuntime {
     this.checkSleep();
   }
 
-  /** Окончательный выход игрока: несохранённый прогресс персонажа теряется. */
+  /** Окончательный выход игрока: прогресс сохраняется сразу, герой уходит спать домой. */
   remove(slot: number) {
     const p = this.players.get(slot);
     if (!p) return;
+    this.save();
     if (p.socket) p.socket.leave(this.room);
     this.players.delete(slot);
     for (const list of this.monsters.values()) for (const m of list) if (m.target === slot) m.target = null;
@@ -121,8 +151,10 @@ export class WorldRuntime {
   }
 
   private unload() {
+    this.save();
     clearInterval(this.tickTimer);
     clearInterval(this.snapTimer);
+    clearInterval(this.saveTimer);
     this.onUnload(this);
   }
 
@@ -179,6 +211,7 @@ export class WorldRuntime {
         xp: p.xp, xpNext: xpToNext(p.level), loc: p.loc, x: Math.round(p.x), y: Math.round(p.y), dir: p.dir,
         moving: p.moving, pose: p.pose, status: this.statusOf(slot), equip,
         fishPhase: p.fishing?.phase, fishSpot: p.fishing?.spot, sleepReady: p.sleepReady,
+        reviveAt: [...this.players.values()].find(q => q.reviving?.target === slot)?.reviving?.at,
       };
     }
     // офлайн: спит дома в своей кровати
@@ -205,7 +238,7 @@ export class WorldRuntime {
     for (const loc of WORLD_LOCS) monstersLeft[loc] = this.aggressiveAlive(loc);
     return {
       day: this.w.day, flags: this.w.flags, quest: this.w.quest, questTotal, questsDone: this.w.questsDone,
-      objState: this.w.objState, monstersLeft,
+      objState: this.w.objState, monstersLeft, stats: this.journal, trophies: this.w.trophies!, dev: DEV_MODE || undefined,
     };
   }
 
@@ -263,15 +296,19 @@ export class WorldRuntime {
       p.lastPosAt = now;
       return;
     }
-    const moved = dist(p.x, p.y, d.x, d.y) > 0.5;
-    p.x = d.x; p.y = d.y; p.dir = d.dir | 0; p.moving = !!d.moving; p.lastPosAt = now;
-    if (moved && (p.pose === 'sit' || p.pose === 'fish')) { p.pose = 'idle'; p.fishing = null; }
+    p.x = d.x; p.y = d.y; p.lastPosAt = now;
+    // сидит или рыбачит: последняя догоняющая позиция после подхода позу не сбрасывает, уход с места - сбрасывает
+    if ((p.pose === 'sit' || p.pose === 'fish') && p.anchor) {
+      if (dist(p.anchor.x, p.anchor.y, d.x, d.y) > 24) { p.pose = 'idle'; p.fishing = null; p.anchor = null; }
+      else { p.moving = false; return; }
+    }
+    p.dir = d.dir | 0; p.moving = !!d.moving;
   }
 
   private objOf(p: PState, id: string) {
     const m = getMap(p.loc);
     const o = m.objects.find(o => o.id === id);
-    if (!o) return null;
+    if (!o || (o.flag && !this.w.flags[o.flag])) return null;
     if (dist(p.x, p.y, o.x, o.y) > reachOf(o)) return null;
     return o;
   }
@@ -281,6 +318,7 @@ export class WorldRuntime {
     if (!p || p.pose === 'downed') return;
     const o = this.objOf(p, id);
     if (!o) return;
+    this.touch();
     const os = this.w.objState;
     const step = this.currentStep();
     const notYet = () => this.toast(p, step ? `Сначала: ${step.text.toLowerCase()}` : 'Здесь пока нечего делать');
@@ -365,13 +403,67 @@ export class WorldRuntime {
         for (const q of this.players.values()) if (q !== p && q.fishing?.spot === o.id) return this.toast(p, 'Это место занято');
         p.fishing = { spot: o.id, phase: 'idle', biteAt: 0 };
         p.pose = 'fish'; p.moving = false; p.attackTarget = null; // стоит там же, где начал, только смотрит на воду
+        p.anchor = { x: p.x, y: p.y };
         p.dir = this.waterDir(getMap(p.loc), o.tx, o.ty);
         p.socket?.emit('tutorial', 'fishing');
         return;
       }
+      case 'stairs': {
+        const n = caveFloorOf(p.loc);
+        if (!n || n >= CAVE_FLOOR_COUNT) return;
+        if (!this.w.flags[caveFlag(n + 1)]) {
+          return this.toast(p, LOCATIONS[p.loc].spawns.some(s => MONSTERS[s.kind].boss) ? 'Путь вниз стережёт хозяин этажа' : 'Сначала очистите этаж от врагов');
+        }
+        const next = caveId(n + 1) as LocId;
+        const tm = getMap(next);
+        this.moveTo(p, next, tm.arrival.x + (p.slot ? 14 : -14), tm.arrival.y);
+        return;
+      }
+      case 'cage': {
+        if (os.cage === 'open') return this.toast(p, 'Клетка пуста: кузнец ушёл в деревню');
+        if (!this.w.flags.boss_goblinKing) return this.toast(p, 'Ключ от клетки на поясе у Короля гоблинов');
+        os.cage = 'open';
+        this.w.flags.smithFreed = true;
+        this.journal.rescued++;
+        for (const q of this.players.values()) if (q.loc === p.loc) this.say(q, 'Кузнец', SMITH_LINES.freed);
+        this.questEvent({ type: 'interact', target: 'cage' });
+        this.sendWorld();
+        return;
+      }
+      case 'smith': {
+        const st = this.currentStep();
+        if (st?.type === 'interact' && st.target === 'smith') {
+          this.say(p, 'Кузнец', SMITH_LINES.welcome);
+          this.questEvent({ type: 'interact', target: 'smith' });
+          return;
+        }
+        if (this.w.flags.forge) { p.socket?.emit('open', { ui: 'forge' }); return; }
+        return this.say(p, 'Кузнец', [SMITH_LINES.idle[Math.floor(Math.random() * SMITH_LINES.idle.length)]]);
+      }
       default:
         return;
     }
+  }
+
+  /** Самая высокая ступень, до которой кузница может улучшить снаряжение сейчас. */
+  private forgeTier() {
+    let t = 0;
+    for (const f of FORGE_TIERS) if (this.w.flags[f.flag]) t = Math.max(t, f.tier);
+    return t;
+  }
+
+  onUpgrade(slot: number, item: SlotId) {
+    const p = this.players.get(slot);
+    if (!p || p.loc !== 'village') return;
+    const smith = getMap('village').objects.find(o => o.id === 'smith')!;
+    if (dist(p.x, p.y, smith.x, smith.y) > 130) return this.toast(p, 'Подойдите к кузнецу');
+    const e = p.equipment.find(e => e.slot === item);
+    if (!e) return;
+    if (e.tier >= this.forgeTier()) return this.toast(p, 'Лучше сейчас не сделать');
+    e.tier++;
+    this.fx({ type: 'upgrade', slot, item: EQUIPMENT[item].name, tier: e.tier }, p.loc);
+    this.touch();
+    this.sendMe(p);
   }
 
   private waterDir(m: ParsedMap, tx: number, ty: number): number {
@@ -398,7 +490,7 @@ export class WorldRuntime {
       return;
     }
     if (!WORLD_LOCS.includes(loc) || loc === p.loc) return;
-    const flag = UNLOCK[loc];
+    const flag = LOCATIONS[loc].unlockFlag;
     if (flag && !this.w.flags[flag]) return this.toast(p, 'Это место ещё не открыто');
     const tm = getMap(loc);
     this.moveTo(p, loc, tm.arrival.x + (p.slot ? 14 : -14), tm.arrival.y);
@@ -411,7 +503,7 @@ export class WorldRuntime {
 
   private moveTo(p: PState, loc: LocId, x: number, y: number) {
     p.loc = loc; p.x = x; p.y = y; p.moving = false; p.pose = 'idle';
-    p.attackTarget = null; p.fishing = null; p.sleepReady = false; p.lastPosAt = Date.now();
+    p.attackTarget = null; p.fishing = null; p.sleepReady = false; p.lastPosAt = Date.now(); p.anchor = null; p.reviving = null;
     for (const list of this.monsters.values()) for (const m of list) if (m.target === p.slot) m.target = null;
     p.socket?.emit('enter', { loc, x, y });
     this.questEvent({ type: 'visit', loc });
@@ -470,37 +562,45 @@ export class WorldRuntime {
       const max = this.stats(tgt).maxHp;
       const amount = Math.min(max - tgt.hp, ABILITIES.heal.base + ABILITIES.heal.perLevel * p.level);
       tgt.hp += amount;
+      this.touch();
       p.cds.heal = now + ABILITIES.heal.cooldown;
       this.fx({ type: 'heal', target: pid(tgt.slot), amount: Math.round(amount), from: pid(slot) }, p.loc);
       this.sendMe(p);
     }
   }
 
+  /** Быстрая еда: первое, что есть из готовой еды (жареное мясо, потом жареная рыба). */
   onEat(slot: number) {
     const p = this.players.get(slot);
     if (!p || p.pose === 'downed') return;
     const now = Date.now();
-    if ((p.inventory.meat_cooked ?? 0) <= 0) return this.toast(p, 'Нет жареного мяса');
+    const food = FOOD_ORDER.find(i => (p.inventory[i] ?? 0) > 0);
+    if (!food) return this.toast(p, 'Нет готовой еды');
     if ((p.cds.eat ?? 0) > now) return;
     const max = this.stats(p).maxHp;
     if (p.hp >= max) return this.toast(p, 'Здоровье полное');
-    this.take(p.inventory, 'meat_cooked', 1);
-    p.hp = Math.min(max, p.hp + max * MEAT_HEAL_PCT);
+    this.take(p.inventory, food, 1);
+    p.hp = Math.min(max, p.hp + max * (ITEMS[food].heal ?? 0));
     p.cds.eat = now + MEAT_COOLDOWN;
     this.fx({ type: 'eat', slot }, p.loc);
+    this.touch();
     this.sendMe(p);
   }
 
-  onCook(slot: number, n: number) {
+  onCook(slot: number, n: number, item: ItemId = 'meat_raw') {
     const p = this.players.get(slot);
     if (!p || this.w.objState.campfire !== 'lit') return;
     const fire = getMap('village').objects.find(o => o.id === 'campfire')!;
     if (p.loc !== 'village' || dist(p.x, p.y, fire.x, fire.y) > 110) return this.toast(p, 'Подойдите к костру');
-    n = Math.min(Math.floor(n), p.inventory.meat_raw ?? 0);
-    if (!(n > 0)) return this.toast(p, 'Нет сырого мяса');
-    this.take(p.inventory, 'meat_raw', n);
-    p.inventory.meat_cooked = (p.inventory.meat_cooked ?? 0) + n;
+    const out = COOK_RECIPES[item];
+    if (!out) return;
+    n = Math.min(Math.floor(n), p.inventory[item] ?? 0);
+    if (!(n > 0)) return this.toast(p, `Нет: ${ITEMS[item].name.toLowerCase()}`);
+    this.take(p.inventory, item, n);
+    p.inventory[out] = (p.inventory[out] ?? 0) + n;
+    this.journal.cooked += n;
     this.fx({ type: 'cook', slot, n }, p.loc);
+    this.touch();
     this.sendMe(p);
     if (!this.w.flags.cooked) {
       this.w.flags.cooked = true;
@@ -514,6 +614,22 @@ export class WorldRuntime {
     if (!p || p.pose === 'downed' || p.pose === 'sleep') return;
     p.pose = p.pose === 'sit' ? 'idle' : 'sit';
     p.moving = false;
+    p.anchor = p.pose === 'sit' ? { x: p.x, y: p.y } : null;
+  }
+
+  /** Передать еду или вещи напарнику, стоящему рядом. Снаряжение не передаётся. */
+  onGive(slot: number, item: ItemId, n: number) {
+    const p = this.players.get(slot);
+    const t = [...this.players.values()].find(q => q !== p);
+    if (!p || !t || !(item in ITEMS) || p.pose === 'downed') return;
+    if (!t.socket || t.loc !== p.loc || dist(p.x, p.y, t.x, t.y) > 160) return this.toast(p, 'Подойдите к напарнику');
+    n = Math.min(Math.floor(n), p.inventory[item] ?? 0);
+    if (!(n > 0)) return;
+    this.take(p.inventory, item, n);
+    t.inventory[item] = (t.inventory[item] ?? 0) + n;
+    this.fx({ type: 'give', from: slot, to: t.slot, text: `${ITEMS[item].icon} ${ITEMS[item].name} x${n}` }, p.loc);
+    this.touch();
+    this.sendMe(p); this.sendMe(t);
   }
 
   onChest(slot: number, item: ItemId, n: number, dir: 'put' | 'take') {
@@ -527,6 +643,7 @@ export class WorldRuntime {
     if (!(n > 0)) return;
     this.take(from, item, n);
     to[item] = (to[item] ?? 0) + n;
+    this.touch();
     this.sendMe(p);
     for (const q of this.players.values()) if (q.loc === 'house') q.socket?.emit('chest', this.w.sharedChest);
   }
@@ -537,6 +654,7 @@ export class WorldRuntime {
     const e = p.equipment.find(e => e.slot === s);
     if (!e) return;
     e.equipped = !e.equipped;
+    this.touch();
     const max = this.stats(p).maxHp;
     p.hp = Math.min(p.hp, max);
     if (!this.hasEquipped(p, p.cls === 'knight' ? 'sword' : 'staff')) p.attackTarget = null;
@@ -558,10 +676,27 @@ export class WorldRuntime {
     const p = this.players.get(slot);
     const t = this.players.get(target);
     if (!p || !t || p === t || p.pose === 'downed' || t.pose !== 'downed' || p.loc !== t.loc) return;
-    if (dist(p.x, p.y, t.x, t.y) > 70) return;
+    if (dist(p.x, p.y, t.x, t.y) > 70 || p.reviving) return;
+    const ms = reviveDelay(t.revived);
+    if (!ms) { this.finishRevive(p, t); return; }
+    p.reviving = { target, at: Date.now() + ms };
+    p.attackTarget = null;
+    this.fx({ type: 'reviveStart', slot: target, by: slot, ms }, p.loc);
+  }
+
+  private finishRevive(p: PState, t: PState) {
+    p.reviving = null;
+    t.revived++;
     t.pose = 'idle';
     t.hp = Math.max(1, this.stats(t).maxHp * REVIVE_HP_PCT);
-    this.fx({ type: 'revive', slot: target }, p.loc);
+    this.fx({ type: 'revive', slot: t.slot }, p.loc);
+    this.touch();
+  }
+
+  private cancelRevive(p: PState) {
+    if (!p.reviving) return;
+    this.fx({ type: 'reviveCancel', slot: p.reviving.target }, p.loc);
+    p.reviving = null;
   }
 
   onGoHome(slot: number) {
@@ -584,12 +719,14 @@ export class WorldRuntime {
   /** Заброс закончился: рыба ловится сама, 50 на 50; опыт за каждый заброс одинаковый, с рыбой или без. */
   private finishCast(p: PState) {
     p.fishing!.phase = 'idle';
+    this.touch();
     if (Math.random() < FISH_CATCH_CHANCE) {
       const total = FISH_TABLE.reduce((a, b) => a + b.weight, 0);
       let r = Math.random() * total;
       let fish = FISH_TABLE[0];
       for (const e of FISH_TABLE) { if ((r -= e.weight) < 0) { fish = e; break; } }
       p.inventory[fish.item] = (p.inventory[fish.item] ?? 0) + 1;
+      this.journal.fish++;
       this.fx({ type: 'catch', slot: p.slot, item: fish.item, name: ITEMS[fish.item].name }, p.loc);
     } else this.fx({ type: 'miss', slot: p.slot }, p.loc);
     this.grantXp(p, FISH_XP);
@@ -611,6 +748,97 @@ export class WorldRuntime {
     for (const q of this.players.values()) if (q.slot !== slot) q.socket?.emit('rtc', data);
   }
 
+  // ---------------- режим разработчика (DEV_MODE=1) ----------------
+
+  onDev(slot: number, d: { cmd: string; arg?: string | number }) {
+    if (!DEV_MODE) return;
+    const p = this.players.get(slot);
+    if (!p) return;
+    const arg = d?.arg;
+    const num = Number(arg);
+    const done = (t: string) => { this.toast(p, `[dev] ${t}`); this.touch(); this.sendMe(p); this.sendWorld(); };
+    switch (d?.cmd) {
+      case 'tp': {
+        const loc = String(arg) as LocId;
+        if (!(loc in LOCATIONS)) return this.toast(p, '[dev] нет такой локации');
+        const m = getMap(loc);
+        const pt = loc === 'house' ? m.doorPoint! : loc === 'edge' ? m.start! : m.arrival;
+        this.moveTo(p, loc, pt.x, pt.y);
+        return done(`телепорт: ${LOCATIONS[loc].name}`);
+      }
+      case 'level':
+        p.level = Math.max(1, Math.min(MAX_LEVEL, Math.floor(num) || 1)); p.xp = 0; p.hp = this.stats(p).maxHp;
+        return done(`уровень ${p.level}`);
+      case 'xp': this.grantXp(p, Math.max(0, Math.floor(num) || 0)); return done(`+${num} опыта`);
+      case 'heal': p.hp = this.stats(p).maxHp; if (p.pose === 'downed') p.pose = 'idle'; return done('здоровье полное');
+      case 'gear': {
+        const tier = Math.max(0, Math.min(TIER_MULT.length - 1, Math.floor(num) || 0));
+        p.equipment = CLASS_SLOTS[p.cls].map(s => ({ slot: s, tier, equipped: true }));
+        return done(`снаряжение, ступень ${tier}`);
+      }
+      case 'spawn': {
+        const kind = String(arg) as MonsterKind;
+        if (!(kind in MONSTERS)) return this.toast(p, '[dev] нет такого монстра');
+        const m = getMap(p.loc);
+        let x = p.x + 80, y = p.y;
+        if (circleBlocked(m, x, y, 10)) { x = p.x; y = p.y + 60; }
+        const mon = this.makeMon(kind, p.loc, x, y);
+        if (!this.monsters.has(p.loc)) this.monsters.set(p.loc, []);
+        this.monsters.get(p.loc)!.push(mon);
+        return done(`монстр ${MONSTERS[kind].name}`);
+      }
+      case 'killAll':
+        for (const mon of [...this.monsters.get(p.loc) ?? []]) if (mon.state !== 'dead') this.killMonster(mon, p);
+        return done('все монстры локации побеждены');
+      case 'questStep':
+        if (!this.w.quest) return this.toast(p, '[dev] активного задания нет');
+        this.advance();
+        return done('шаг задания выполнен');
+      case 'flag': {
+        const [name, val] = String(arg ?? '').split('=');
+        if (!name) return;
+        if (val === '0') delete this.w.flags[name]; else this.w.flags[name] = true;
+        this.checkAutoStep();
+        return done(`флаг ${name}=${val === '0' ? 0 : 1}`);
+      }
+      case 'unlockAll':
+        for (const l of Object.values(LOCATIONS)) if (l.unlockFlag) this.w.flags[l.unlockFlag] = true;
+        this.w.flags.unlock_cave = true;
+        return done('все территории открыты');
+      case 'village': {
+        const st = String(arg);
+        if (st === 'ruined') { delete this.w.objState.house; delete this.w.objState.gate; delete this.w.flags.smithFreed; }
+        if (st === 'restored' || st === 'smith') { this.w.objState.house = 'repaired'; this.w.objState.gate = 'repaired'; this.w.objState.campfire = 'lit'; }
+        if (st === 'restored') delete this.w.flags.smithFreed;
+        if (st === 'smith') { this.w.flags.smithFreed = true; this.w.flags.forge = true; }
+        return done(`деревня: ${st}`);
+      }
+      case 'newDay': this.endDay(); return done('новый день');
+      case 'resetWorld': {
+        const fresh = initialSave([0, 1].map(s => this.wf.save!.players[s]).filter(Boolean) as never);
+        this.w = { ...fresh, players: [] };
+        this.wf.save!.players = fresh.players;
+        for (const q of this.players.values()) {
+          Object.assign(q, fresh.players.find(f => f.slot === q.slot));
+          q.pose = 'idle'; this.placeAtHome(q); this.moveTo(q, q.loc, q.x, q.y); this.sendMe(q);
+        }
+        for (const loc of WORLD_LOCS) this.respawn(loc, true);
+        return done('мир сброшен к началу');
+      }
+      case 'save': this.save(); return done('сохранено');
+      case 'down':
+        p.hp = 0; p.pose = 'downed'; p.downedAt = Date.now(); p.attackTarget = null; p.moving = false;
+        return done('без сознания');
+      case 'item': {
+        const [id, cnt] = String(arg ?? '').split('=');
+        if (!(id in ITEMS)) return this.toast(p, '[dev] нет такого предмета');
+        p.inventory[id as ItemId] = (p.inventory[id as ItemId] ?? 0) + (Number(cnt) || 1);
+        return done(`выдано: ${ITEMS[id as ItemId].name}`);
+      }
+      default: this.toast(p, `[dev] неизвестная команда ${d?.cmd}`);
+    }
+  }
+
   // ---------------- сон и сохранение ----------------
 
   private checkSleep() {
@@ -628,6 +856,7 @@ export class WorldRuntime {
     for (const p of this.players.values()) {
       p.hp = this.stats(p).maxHp;
       p.sleepReady = false; p.pose = 'idle'; p.attackTarget = null; p.fishing = null; p.cds = {};
+      p.revived = 0; p.reviving = null; p.anchor = null;
       this.placeAtHome(p);
     }
     this.save();
@@ -638,14 +867,22 @@ export class WorldRuntime {
     this.sendWorld();
   }
 
-  private save() {
+  /** Сохранение всего мира одним атомарным файлом: и по сну, и автоматически (раз в AUTOSAVE_MS при изменениях). */
+  save() {
+    this.dirty = false;
     const players = [0, 1].map(s => {
       const p = this.players.get(s);
       if (!p) return this.wf.save!.players[s];
       const { slot, name, cls, gender, level, xp, inventory, equipment } = p;
-      return structuredClone({ slot, name, cls, gender, level, xp, hp: this.stats(p).maxHp, inventory, equipment });
-    });
-    const save: WorldSave = { ...structuredClone(this.w), players, savedAt: Date.now() };
+      const hp = p.pose === 'downed' ? Math.max(1, this.stats(p).maxHp * KO_HOME_HP_PCT) : p.hp;
+      return structuredClone({ slot, name, cls, gender, level, xp, hp: Math.round(hp), inventory, equipment });
+    }); // индекс = слот: у одиночного мира на месте второго героя пусто, сдвигать нельзя
+    const mobs: WorldSave['mobs'] = {};
+    for (const [loc, list] of this.monsters) {
+      if (LOCATIONS[loc].respawn === 'none') continue;
+      mobs[loc] = list.filter(m => m.state !== 'dead' && !m.summoned).map(m => ({ k: m.kind, x: Math.round(m.homeX), y: Math.round(m.homeY) }));
+    }
+    const save: WorldSave = { ...structuredClone(this.w), version: SAVE_VERSION, mobs, players, savedAt: Date.now() };
     this.wf.save = save;
     writeWorld(this.wf);
   }
@@ -678,7 +915,7 @@ export class WorldRuntime {
         if (st.tag === ev.tag) { this.w.quest!.counter++; done = this.w.quest!.counter >= this.countTag(st.tag); }
         break;
       case 'chest': done = true; break;
-      case 'visit': done = st.loc === ev.loc; break;
+      case 'visit': done = st.loc === ev.loc || (st.loc === 'cave' && !!ev.loc && caveFloorOf(ev.loc) > 0); break;
       case 'clear': done = st.loc === ev.loc; break;
       case 'flag': done = st.flag === ev.flag; break;
       case 'sleep': done = true; break;
@@ -696,6 +933,7 @@ export class WorldRuntime {
       if (ff) this.w.flags[ff] = true;
     }
     q.step++; q.counter = 0;
+    this.touch();
     if (q.step >= def.steps.length) {
       for (const f of def.onComplete.setFlags) this.w.flags[f] = true;
       this.w.questsDone.push(def.id);
@@ -713,7 +951,7 @@ export class WorldRuntime {
     if (!st) return;
     let ok = false;
     if (st.type === 'flag') ok = !!this.w.flags[st.flag];
-    if (st.type === 'visit') ok = [...this.players.values()].some(p => p.loc === st.loc);
+    if (st.type === 'visit') ok = [...this.players.values()].some(p => p.loc === st.loc || (st.loc === 'cave' && caveFloorOf(p.loc) > 0));
     if (st.type === 'clear') ok = (this.monsters.get(st.loc)?.length ?? 0) > 0 && this.aggressiveAlive(st.loc) === 0;
     if (st.type === 'chest') ok = this.w.objState.chestKnight === 'opened' || this.w.objState.chestMage === 'opened';
     if (ok) this.advance();
@@ -725,6 +963,29 @@ export class WorldRuntime {
     return (this.monsters.get(loc) ?? []).filter(m => m.def.aggressive && m.state !== 'dead').length;
   }
 
+  private makeMon(kind: MonsterKind, loc: LocId, x: number, y: number, summoned = false): Mon {
+    const md = MONSTERS[kind];
+    return {
+      id: `m${++this.monSeq}`, kind, def: md, loc, x, y, homeX: x, homeY: y, hp: md.hp, state: 'idle',
+      target: null, threat: [0, 0], tauntSlot: -1, tauntUntil: 0, stunUntil: 0, nextAttack: 0,
+      wanderAt: Date.now() + rand(500, 4000), goal: null, path: [], pathAt: 0, fleeUntil: 0, tiredUntil: 0,
+      dir: Math.floor(Math.random() * 4), moving: false,
+      summoned, cast: null, engagedAt: 0, nextSlam: 0, nextAoe: 0, nextSummon: 0, enraged: false,
+    };
+  }
+
+  /** Монстр может появиться: условие по флагу выполнено, босс ещё не побеждён. */
+  private spawnAllowed(kind: MonsterKind, needFlag?: string) {
+    if (needFlag && !this.w.flags[needFlag]) return false;
+    const b = MONSTERS[kind].boss;
+    return !(b && this.w.flags[b.flag]);
+  }
+
+  /** Монстры из сохранения (живые на момент записи): перезаход в игру их не обновляет, только сон. */
+  private restoreMobs(loc: LocId, saved: { k: MonsterKind; x: number; y: number }[]) {
+    this.monsters.set(loc, saved.filter(s => s.k in MONSTERS && this.spawnAllowed(s.k)).map(s => this.makeMon(s.k, loc, s.x, s.y)));
+  }
+
   private respawn(loc: LocId, initial: boolean) {
     const def = LOCATIONS[loc];
     if (def.respawn === 'none') return;
@@ -734,8 +995,10 @@ export class WorldRuntime {
     const list: Mon[] = [];
     const players = [...this.players.values()].filter(p => p.loc === loc);
     for (const sp of def.spawns) {
+      if (!this.spawnAllowed(sp.kind, sp.needFlag)) continue;
       for (let i = 0; i < sp.count; i++) {
-        for (let a = 0; a < 300; a++) {
+        const big = sp.zone.w * sp.zone.h > 400;
+        for (let a = 0; a < (big ? 800 : 300); a++) {
           const tx = sp.zone.x + Math.floor(Math.random() * sp.zone.w);
           const ty = sp.zone.y + Math.floor(Math.random() * sp.zone.h);
           if (!SPAWNABLE.has(m.ground[ty]?.[tx]) || m.blocked[ty][tx] || m.exits[ty][tx]) continue;
@@ -746,13 +1009,7 @@ export class WorldRuntime {
           if (players.some(p => dist(p.x, p.y, x, y) < TILE * 4)) continue;
           // хотя бы один свободный сосед, чтобы не застрять
           if (m.blocked[ty][tx + 1] && m.blocked[ty][tx - 1] && m.blocked[ty + 1]?.[tx] && m.blocked[ty - 1]?.[tx]) continue;
-          const md = MONSTERS[sp.kind];
-          list.push({
-            id: `m${++this.monSeq}`, kind: sp.kind, def: md, loc, x, y, homeX: x, homeY: y, hp: md.hp, state: 'idle',
-            target: null, threat: [0, 0], tauntSlot: -1, tauntUntil: 0, stunUntil: 0, nextAttack: 0,
-            wanderAt: Date.now() + rand(500, 4000), goal: null, path: [], pathAt: 0, fleeUntil: 0, tiredUntil: 0,
-            dir: Math.floor(Math.random() * 4), moving: false,
-          });
+          list.push(this.makeMon(sp.kind, loc, x, y));
           break;
         }
       }
@@ -792,8 +1049,22 @@ export class WorldRuntime {
   }
 
   private killMonster(mon: Mon, killer: PState) {
-    mon.state = 'dead'; mon.hp = 0; mon.moving = false;
+    mon.state = 'dead'; mon.hp = 0; mon.moving = false; mon.cast = null;
     this.fx({ type: 'kill', target: mon.id }, mon.loc);
+    this.journal.kills++;
+    this.touch();
+    const boss = mon.def.boss;
+    if (boss && !this.w.flags[boss.flag]) {
+      this.w.flags[boss.flag] = true;
+      this.journal.bosses++;
+      for (const s of this.monsters.get(mon.loc) ?? []) if (s.summoned && s.state !== 'dead') { s.state = 'dead'; s.hp = 0; this.fx({ type: 'kill', target: s.id }, mon.loc); }
+      if (boss.trophy && !this.w.trophies!.includes(boss.trophy)) {
+        this.w.trophies!.push(boss.trophy);
+        this.fx({ type: 'trophy', id: boss.trophy });
+        this.toastAll(`Трофей «${TROPHIES[boss.trophy].name}» отправлен домой`);
+      }
+      this.questEvent({ type: 'flag', flag: boss.flag });
+    }
     for (const p of this.players.values()) {
       if (p.attackTarget === mon.id) p.attackTarget = null;
       if (p.loc !== mon.loc || !p.socket) continue;
@@ -809,29 +1080,48 @@ export class WorldRuntime {
     if (mon.def.aggressive && this.aggressiveAlive(mon.loc) === 0) {
       this.questEvent({ type: 'clear', loc: mon.loc });
     }
+    this.checkFloorCleared(mon.loc);
     this.sendWorld();
   }
 
+  /** Этаж пещеры пройден: на этаже с боссом - босс побеждён, на обычном - не осталось врагов. Открывает следующий. */
+  private checkFloorCleared(loc: LocId) {
+    const n = caveFloorOf(loc);
+    if (!n || n >= CAVE_FLOOR_COUNT || this.w.flags[caveFlag(n + 1)]) return;
+    const bossKind = LOCATIONS[loc].spawns.find(s => MONSTERS[s.kind].boss)?.kind;
+    const done = bossKind ? !!this.w.flags[MONSTERS[bossKind].boss!.flag] : this.aggressiveAlive(loc) === 0;
+    if (!done) return;
+    this.w.flags[caveFlag(n + 1)] = true;
+    this.touch();
+    for (const p of this.players.values()) if (p.loc === loc) this.toast(p, `Путь вниз свободен: открыт этаж ${n + 1}`);
+    this.questEvent({ type: 'flag', flag: caveFlag(n + 1) });
+  }
+
   private grantXp(p: PState, amount: number) {
+    if (p.level >= MAX_LEVEL) { p.xp = 0; return; }
     p.xp += amount;
+    this.touch();
     this.fx({ type: 'xp', slot: p.slot, amount }, p.loc);
-    while (p.xp >= xpToNext(p.level)) {
+    while (p.level < MAX_LEVEL && p.xp >= xpToNext(p.level)) {
       p.xp -= xpToNext(p.level);
       p.level++;
       p.hp = this.stats(p).maxHp;
       this.fx({ type: 'levelup', slot: p.slot, level: p.level });
     }
+    if (p.level >= MAX_LEVEL) p.xp = 0;
     this.sendMe(p);
   }
 
-  private hitPlayer(mon: Mon, p: PState) {
+  private hitPlayer(mon: Mon, p: PState, mult = 1) {
     const st = this.stats(p);
-    const dmg = this.damage(mon.def.atk, 1, st.def);
+    const dmg = this.damage(mon.def.atk, mult, st.def);
     p.hp -= dmg;
+    this.touch();
+    this.cancelRevive(p); // удар сбивает подъём напарника
     this.fx({ type: 'hit', target: pid(p.slot), amount: dmg, from: mon.id, kind: 'monster' }, p.loc);
     if (p.pose === 'sit' || p.pose === 'fish') { p.pose = 'idle'; p.fishing = null; }
     if (p.hp <= 0) {
-      p.hp = 0; p.pose = 'downed'; p.downedAt = Date.now(); p.attackTarget = null; p.moving = false;
+      p.hp = 0; p.pose = 'downed'; p.downedAt = Date.now(); p.attackTarget = null; p.moving = false; p.anchor = null;
       this.toastAll(`${p.name} без сознания!`);
       p.socket?.emit('tutorial', 'downed');
     }
@@ -839,6 +1129,7 @@ export class WorldRuntime {
 
   private knockHome(p: PState) {
     p.pose = 'idle';
+    for (const q of this.players.values()) if (q.reviving?.target === p.slot) this.cancelRevive(q);
     p.hp = Math.max(1, this.stats(p).maxHp * KO_HOME_HP_PCT);
     this.placeAtHome(p);
     this.moveTo(p, p.loc, p.x, p.y);
@@ -876,7 +1167,10 @@ export class WorldRuntime {
     const list = this.monsters.get(loc);
     if (!list?.length) return;
     const here = [...this.players.values()].filter(p => p.loc === loc && p.socket);
-    if (!here.length) return; // без игроков локация заморожена
+    if (!here.length) { // без игроков локация заморожена; незавершённый бой с боссом сбрасывается
+      for (const mon of list) if (mon.def.boss && mon.state !== 'dead' && mon.state !== 'idle') this.resetMon(mon);
+      return;
+    }
     const m = getMap(loc);
     for (const mon of list) {
       if (mon.state === 'dead') continue;
@@ -896,7 +1190,7 @@ export class WorldRuntime {
       }
       if (mon.state === 'return') {
         if (this.moveMon(mon, m, mon.homeX, mon.homeY, def.speed * 1.3, dt, now) || dist(mon.x, mon.y, mon.homeX, mon.homeY) < 6) {
-          mon.state = 'idle'; mon.hp = def.hp; mon.threat = [0, 0]; mon.target = null;
+          this.resetMon(mon);
         }
         continue;
       }
@@ -908,18 +1202,27 @@ export class WorldRuntime {
           let bt = -1;
           for (const s of [0, 1]) if (this.validTarget(mon, s) && mon.threat[s] > bt) { bt = mon.threat[s]; t = s; }
         }
-        if (t === null || dist(mon.x, mon.y, mon.homeX, mon.homeY) > def.leash) {
-          mon.state = 'return'; mon.target = null; mon.path = []; continue;
+        if (t === null || (dist(mon.x, mon.y, mon.homeX, mon.homeY) > def.leash && !mon.summoned)) {
+          mon.state = 'return'; mon.target = null; mon.path = []; mon.cast = null; continue;
         }
         mon.target = t;
         const p = this.players.get(t)!;
+        if (def.boss && this.tickBoss(mon, def, p, m, now)) continue;
+        const speed = def.speed * (mon.enraged ? def.boss?.enrage?.speed ?? 1 : 1);
+        const cd = def.attackCd * (mon.enraged ? def.boss?.enrage?.cd ?? 1 : 1);
         const d = dist(mon.x, mon.y, p.x, p.y);
-        if (d <= def.attackRange + 8) {
+        // дальняя атака только при прямой видимости, сквозь стены не бьют
+        const canHit = d <= def.attackRange + 8 && (!def.ranged || lineClear(m, mon.x, mon.y, p.x, p.y, 3));
+        if (canHit) {
           mon.moving = false;
           mon.dir = Math.abs(p.x - mon.x) > Math.abs(p.y - mon.y) ? (p.x < mon.x ? 1 : 2) : (p.y < mon.y ? 3 : 0);
-          if (now >= mon.nextAttack) { mon.nextAttack = now + def.attackCd; this.hitPlayer(mon, p); }
+          if (now >= mon.nextAttack) {
+            mon.nextAttack = now + cd;
+            if (def.ranged) this.fx({ type: 'proj', from: mon.id, target: pid(p.slot), kind: 'arrow' }, loc);
+            this.hitPlayer(mon, p);
+          }
         } else {
-          this.moveMon(mon, m, p.x, p.y, def.speed, dt, now);
+          this.moveMon(mon, m, p.x, p.y, speed, dt, now);
         }
       }
     }
@@ -935,6 +1238,83 @@ export class WorldRuntime {
         a.x = pa.x; a.y = pa.y; b.x = pb.x; b.y = pb.y;
       }
     }
+  }
+
+  /** Монстр вернулся домой или бой сброшен: полное здоровье, у босса заново все таймеры, призванные уходят. */
+  private resetMon(mon: Mon) {
+    mon.state = 'idle'; mon.hp = mon.def.hp; mon.threat = [0, 0]; mon.target = null; mon.cast = null;
+    mon.engagedAt = 0; mon.enraged = false; mon.path = []; mon.moving = false;
+    if (mon.def.boss) {
+      mon.x = mon.homeX; mon.y = mon.homeY;
+      const list = this.monsters.get(mon.loc) ?? [];
+      this.monsters.set(mon.loc, list.filter(s => !s.summoned));
+    }
+  }
+
+  /**
+   * Механики босса. true - босс в этот тик занят (готовит удар), обычную атаку не делает.
+   * Все опасные удары объявляются кругом заранее, от них можно отойти; сквозь стены не бьют.
+   */
+  private tickBoss(mon: Mon, def: MonsterDef, target: PState, m: ParsedMap, now: number): boolean {
+    const b = def.boss!;
+    if (!mon.engagedAt) {
+      mon.engagedAt = now;
+      if (b.slam) mon.nextSlam = now + b.slam.every * 0.6;
+      if (b.aoe) mon.nextAoe = now + b.aoe.every * 0.8;
+      if (b.summon) mon.nextSummon = now + b.summon.every * 0.5;
+    }
+    if (mon.cast) {
+      mon.moving = false;
+      if (now < mon.cast.at) return true;
+      const c = mon.cast;
+      mon.cast = null;
+      this.fx({ type: 'slam', x: c.x, y: c.y, r: c.r }, mon.loc);
+      for (const p of this.players.values()) {
+        if (!this.validTarget(mon, p.slot)) continue;
+        if (dist(p.x, p.y, c.x, c.y) > c.r + 6 || !lineClear(m, c.x, c.y, p.x, p.y, 2)) continue;
+        this.hitPlayer(mon, p, c.mult);
+      }
+      mon.nextAttack = now + 700;
+      return true;
+    }
+    if (b.enrage && !mon.enraged && mon.hp < def.hp * b.enrage.at) {
+      mon.enraged = true;
+      this.fx({ type: 'enrage', target: mon.id }, mon.loc);
+    }
+    const k = mon.enraged ? b.enrage?.cd ?? 1 : 1;
+    if (b.summon && now >= mon.nextSummon) {
+      mon.nextSummon = now + b.summon.every * k;
+      const list = this.monsters.get(mon.loc)!;
+      const alive = list.filter(s => s.summoned && s.state !== 'dead').length;
+      for (let i = 0; i < Math.min(b.summon.count, b.summon.max - alive); i++) {
+        for (let a = 0; a < 20; a++) {
+          const x = mon.x + rand(-3, 3) * TILE, y = mon.y + rand(-3, 3) * TILE;
+          if (circleBlocked(m, x, y, 10) || !lineClear(m, mon.x, mon.y, x, y, 6)) continue;
+          const s = this.makeMon(b.summon.kind, mon.loc, x, y, true);
+          s.state = 'chase'; s.target = target.slot; s.threat[target.slot] = 1;
+          list.push(s);
+          this.fx({ type: 'summon', target: s.id }, mon.loc);
+          break;
+        }
+      }
+    }
+    const start = (x: number, y: number, r: number, mult: number, windup: number) => {
+      mon.cast = { x, y, r, mult, at: now + windup };
+      mon.moving = false;
+      this.fx({ type: 'telegraph', x: Math.round(x), y: Math.round(y), r, ms: windup }, mon.loc);
+    };
+    const d = dist(mon.x, mon.y, target.x, target.y);
+    if (b.aoe && now >= mon.nextAoe && d < b.aoe.radius + 40) {
+      mon.nextAoe = now + b.aoe.every * k;
+      start(mon.x, mon.y, b.aoe.radius, b.aoe.mult, b.aoe.windup);
+      return true;
+    }
+    if (b.slam && now >= mon.nextSlam && d < 200) {
+      mon.nextSlam = now + b.slam.every * k;
+      start(target.x, target.y, b.slam.radius, b.slam.mult, b.slam.windup);
+      return true;
+    }
+    return false;
   }
 
   private wander(mon: Mon, m: ParsedMap, dt: number, now: number) {
@@ -1008,6 +1388,12 @@ export class WorldRuntime {
           }
         }
       }
+      // подъём напарника с задержкой: нужно стоять рядом, удар по поднимающему сбивает
+      if (p.reviving) {
+        const t = this.players.get(p.reviving.target);
+        if (!t || t.pose !== 'downed' || p.pose === 'downed' || t.loc !== p.loc || dist(p.x, p.y, t.x, t.y) > 90) this.cancelRevive(p);
+        else if (now >= p.reviving.at) this.finishRevive(p, t);
+      }
       // рыбалка
       if (p.fishing?.phase === 'wait' && now >= p.fishing.biteAt) this.finishCast(p);
       // без сознания и некому поднять
@@ -1042,6 +1428,7 @@ export function iceServers(): RTCIceServer[] {
 /** Новое сохранение при старте мира. */
 export function initialSave(members: { slot: number; name: string; cls: 'knight' | 'mage'; gender: 'm' | 'f' }[]): WorldSave {
   return {
+    version: SAVE_VERSION, stats: emptyStats(Date.now()), trophies: [],
     day: 1, flags: {}, quest: { id: 'prologue', step: 0, counter: 0 }, questsDone: [], objState: {}, sharedChest: {},
     players: members.sort((a, b) => a.slot - b.slot).map(m => ({
       slot: m.slot, name: m.name, cls: m.cls, gender: m.gender, level: 1, xp: 0, hp: CLASSES[m.cls].hp,

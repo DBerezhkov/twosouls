@@ -20,7 +20,26 @@ export interface PlayerSave {
 
 export interface QuestState { id: string; step: number; counter: number }
 
+/** Общий журнал приключений: история пары, не соревнование. */
+export interface WorldStats {
+  startedAt: number;
+  kills: number;
+  fish: number;
+  veggies: number;
+  bosses: number;
+  rescued: number;
+  cooked: number;
+}
+
+/** Текущая версия формата сохранения. Старые сохранения поднимаются migrateSave (server/src/migrate.ts). */
+export const SAVE_VERSION = 2;
+
 export interface WorldSave {
+  version?: number;
+  stats?: WorldStats;
+  trophies?: string[];
+  /** Живые монстры по локациям на момент сохранения: без сна они не возрождаются, даже после перезахода. */
+  mobs?: Partial<Record<LocId, { k: MonsterKind; x: number; y: number }[]>>;
   day: number;
   flags: Record<string, boolean>;
   quest: QuestState | null;
@@ -71,6 +90,8 @@ export interface PlayerPub {
   fishPhase?: 'wait' | 'idle';
   fishSpot?: string;
   sleepReady: boolean;
+  /** Напарник поднимает этого героя: время окончания (серверное). */
+  reviveAt?: number;
 }
 
 export interface MonsterPub {
@@ -86,6 +107,10 @@ export interface WorldPub {
   questsDone: string[];
   objState: Record<string, string>;
   monstersLeft: Partial<Record<LocId, number>>;
+  stats: WorldStats;
+  trophies: string[];
+  /** Сервер запущен в режиме разработчика (DEV_MODE=1): клиент показывает панель отладки. */
+  dev?: boolean;
 }
 
 export interface MePriv {
@@ -118,7 +143,18 @@ export type Fx =
   | { type: 'miss'; slot: number }
   | { type: 'eat'; slot: number }
   | { type: 'revive'; slot: number }
-  | { type: 'cook'; slot: number; n: number };
+  | { type: 'cook'; slot: number; n: number }
+  /** Предупреждение об опасном ударе: круг радиуса r в точке x,y, удар через ms. */
+  | { type: 'telegraph'; x: number; y: number; r: number; ms: number }
+  | { type: 'slam'; x: number; y: number; r: number }
+  | { type: 'proj'; from: string; target: string; kind: 'arrow' }
+  | { type: 'summon'; target: string }
+  | { type: 'enrage'; target: string }
+  | { type: 'trophy'; id: string }
+  | { type: 'upgrade'; slot: number; item: string; tier: number }
+  | { type: 'give'; from: number; to: number; text: string }
+  | { type: 'reviveStart'; slot: number; by: number; ms: number }
+  | { type: 'reviveCancel'; slot: number };
 
 /** id цели в эффектах: 'p0' / 'p1' для игроков, иначе id монстра. */
 export const pid = (slot: number) => `p${slot}`;

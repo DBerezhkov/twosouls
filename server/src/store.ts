@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import type { WorldFile } from '../../shared/types.ts';
+import { migrateSave } from './migrate.ts';
 
 export const DATA_ROOT = path.resolve(process.env.DATA_DIR ?? 'data');
 const DIR = path.join(DATA_ROOT, 'worlds');
@@ -15,6 +16,7 @@ for (const f of fs.readdirSync(DIR)) {
   if (!f.endsWith('.json')) continue;
   try {
     const wf = JSON.parse(fs.readFileSync(path.join(DIR, f), 'utf8')) as WorldFile;
+    if (wf.save) wf.save = migrateSave(wf.save, wf.meta.createdAt); // старые сохранения поднимаются до текущей версии
     files.set(wf.meta.id, wf);
   } catch (e) {
     console.error('Не удалось прочитать мир', f, e);

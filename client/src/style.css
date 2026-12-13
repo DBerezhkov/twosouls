@@ -172,3 +172,22 @@ kbd { font-size: 10px; opacity: .7; }
 body.offline::after { content: 'Связь потеряна, переподключаемся...'; position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
   background: rgba(0,0,0,.85); padding: 16px 24px; border-radius: 10px; font-size: 18px; z-index: 10; }
 @media (max-width: 800px) { .quest { display: none; } .chat { width: 260px; } }
+
+/* ---- версия 0.2: босс, этажи, журнал, кузница, режим разработчика ---- */
+.bossbar { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); width: min(460px, 60vw); text-align: center; pointer-events: none;
+  background: rgba(30, 20, 10, .82); border: 2px solid #c9913a; border-radius: 10px; padding: 4px 10px 8px; }
+.bossbar.hidden { display: none; }
+.bossbar b { font-size: 13px; color: #ffd890; }
+.bossbar .bar { height: 10px; }
+.bossbar .bar i { background: linear-gradient(#e0402a, #8a1e10); }
+.floors { display: flex; flex-direction: column; gap: 6px; }
+.floors .floor { text-align: left; }
+.floors .floor small { opacity: .7; margin-left: 6px; }
+ul.stats { list-style: none; padding: 0; margin: 0; line-height: 1.7; }
+.qlist li.done { opacity: .7; text-decoration: line-through; }
+.trophies { display: flex; flex-wrap: wrap; gap: 8px; }
+.trophy { background: rgba(255, 240, 200, .12); border: 1px solid #8a6230; border-radius: 8px; padding: 4px 8px; }
+.devp { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.devp label { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.devp select, .devp input[type=number], .devp input:not([type]) { font: inherit; max-width: 220px; }
+#hud .sidebtns .hidden { display: none; }

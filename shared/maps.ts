@@ -4,7 +4,7 @@ import { LOCATIONS, type LocId, type Rect } from './content.ts';
 
 export type ObjKind =
   | 'trash' | 'material' | 'campfire' | 'sign' | 'house' | 'gate' | 'bed'
-  | 'sharedChest' | 'table' | 'plant' | 'fisherman' | 'fishSpot' | 'houseExit';
+  | 'sharedChest' | 'table' | 'plant' | 'fisherman' | 'fishSpot' | 'houseExit' | 'stairs' | 'cage' | 'smith';
 
 export interface MapObj {
   id: string;
@@ -16,6 +16,8 @@ export interface MapObj {
   blocks: boolean;
   slot?: number; // кровать: чей
   dock?: boolean;
+  /** Объект есть в мире, только когда стоит этот флаг (кузнец после спасения). */
+  flag?: string;
 }
 
 export interface ParsedMap {
@@ -31,9 +33,9 @@ export interface ParsedMap {
   building?: Rect; // прямоугольник здания в тайлах (дом в деревне, хижина у озера)
 }
 
-const BLOCK_TILES = new Set(['T', 'R', 'B', '~', 'F', '#', 'X']);
+const BLOCK_TILES = new Set(['T', 'R', 'B', '~', 'F', '#', 'X', 'Q', 'I', 'W', 'U']);
 
-const OBJ_CHARS: Record<string, { kind: ObjKind; blocks: boolean; id?: string; tag?: string; slot?: number }> = {
+const OBJ_CHARS: Record<string, { kind: ObjKind; blocks: boolean; id?: string; tag?: string; slot?: number; flag?: string }> = {
   t: { kind: 'trash', blocks: false, tag: 'trash' },
   m: { kind: 'material', blocks: false, tag: 'material' },
   C: { kind: 'campfire', blocks: true, id: 'campfire' },
@@ -49,6 +51,9 @@ const OBJ_CHARS: Record<string, { kind: ObjKind; blocks: boolean; id?: string; t
   f: { kind: 'fishSpot', blocks: false, tag: 'fishSpot' },
   q: { kind: 'fishSpot', blocks: false, tag: 'fishSpot' },
   x: { kind: 'houseExit', blocks: false },
+  v: { kind: 'stairs', blocks: false, id: 'stairs' },
+  J: { kind: 'cage', blocks: true, id: 'cage' },
+  k: { kind: 'smith', blocks: true, id: 'smith', flag: 'smithFreed' },
 };
 
 const cache = new Map<LocId, ParsedMap>();
@@ -79,11 +84,11 @@ export function getMap(id: LocId): ParsedMap {
       const o = OBJ_CHARS[ch];
       if (o) {
         g = ch === 'q' ? '=' : floor;
-        b = o.blocks;
+        b = o.blocks && !o.flag; // объект по флагу не перекрывает путь, пока его нет
         if (o.kind !== 'houseExit') {
           objects.push({
             id: o.id ?? `${id}_${ch}_${x}_${y}`, kind: o.kind, tag: o.tag, tx: x, ty: y, x: px, y: py,
-            variant: n++ % 3, blocks: o.blocks, slot: o.slot, dock: ch === 'q',
+            variant: n++ % 3, blocks: o.blocks, slot: o.slot, dock: ch === 'q', flag: o.flag,
           });
         }
       }

@@ -7,7 +7,7 @@ import { Server, type Socket } from 'socket.io';
 import { SOLO_START, type ClassId, type Gender } from '../../shared/config.ts';
 import type { WorldFile } from '../../shared/types.ts';
 import { findByCode, getWorld, newCode, newId, worldsOf, writeWorld } from './store.ts';
-import { initialSave, WorldRuntime } from './world.ts';
+import { DEV_MODE, initialSave, WorldRuntime } from './world.ts';
 import { touchPlayer } from './players.ts';
 
 const PORT = Number(process.env.PORT ?? 3000);
@@ -195,7 +195,10 @@ io.on('connection', (socket) => {
   on<{ target: string | null }>('attack', (r, s, d) => r.onAttack(s, d?.target ?? null));
   on<{ skill: string; target?: string | number }>('skill', (r, s, d) => r.onSkill(s, String(d?.skill), d?.target));
   on('eat', (r, s) => r.onEat(s));
-  on<{ n: number }>('cook', (r, s, d) => r.onCook(s, Number(d?.n)));
+  on<{ n: number; item?: never }>('cook', (r, s, d) => r.onCook(s, Number(d?.n), d?.item ?? 'meat_raw'));
+  on<{ item: never; n: number }>('give', (r, s, d) => r.onGive(s, d?.item, Number(d?.n)));
+  on<{ slot: never }>('upgrade', (r, s, d) => r.onUpgrade(s, d?.slot));
+  on<{ cmd: string; arg?: string | number }>('dev', (r, s, d) => r.onDev(s, d));
   on('sit', (r, s) => r.onSit(s));
   on<{ item: never; n: number; dir: 'put' | 'take' }>('chestMove', (r, s, d) => r.onChest(s, d?.item, Number(d?.n), d?.dir === 'take' ? 'take' : 'put'));
   on<{ slot: never }>('equip', (r, s, d) => r.onEquip(s, d?.slot));
@@ -214,4 +217,4 @@ io.on('connection', (socket) => {
   });
 });
 
-server.listen(PORT, () => console.log(`Две души: сервер на http://localhost:${PORT}`));
+server.listen(PORT, () => console.log(`Две души: сервер на http://localhost:${PORT}${DEV_MODE ? ' (режим разработчика)' : ''}`));

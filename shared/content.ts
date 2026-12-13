@@ -1,7 +1,9 @@
 // Контент мира: карты, объекты, задания. Логика движка сюда не лезет.
 import type { MonsterKind } from './config.ts';
+import { CAVE_FLOORS, caveFlag, generateCave } from './caves.ts';
 
-export type LocId = 'edge' | 'village' | 'house' | 'forest' | 'lake' | 'cave';
+export type CaveFloorId = `cave${2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10}`;
+export type LocId = 'edge' | 'village' | 'house' | 'forest' | 'lake' | 'cave' | CaveFloorId;
 
 /*
  Легенда карт:
@@ -12,12 +14,15 @@ export type LocId = 'edge' | 'village' | 'house' | 'forest' | 'lake' | 'cave';
   Объекты: t мусор  m стройматериал  C костёр  S указатель  D дверь дома  g калитка
            b кровать игрока 1  n кровать игрока 2  K сундук рыцаря  M сундук волшебника
            c общий сундук  L стол  p растение в горшке  N рыбак  f место рыбалки (берег)
-           q место рыбалки (причал)
+           q место рыбалки (причал)   v лестница вниз (пещера)   J клетка с кузнецом
+           k кузнец у кузницы (виден после спасения)
+  Пещера (временная графика): Q кристалл  I факел  W деревянная опора  U вагонетка (все непроходимы)
 */
 
 export interface Rect { x: number; y: number; w: number; h: number }
 
-export interface SpawnDef { kind: MonsterKind; count: number; zone: Rect }
+/** needFlag: появляется, только когда в мире стоит флаг. Боссы (MONSTERS[kind].boss) после победы не появляются. */
+export interface SpawnDef { kind: MonsterKind; count: number; zone: Rect; needFlag?: string }
 
 export interface LocationDef {
   id: LocId;
@@ -30,9 +35,17 @@ export interface LocationDef {
   freedFlag?: string;
   /** Нарисованный фон вместо тайлов: [до восстановления, после, после с кузнецом]. Карта тогда только задаёт проходимость. */
   backdrop?: [string, string, string?];
+  /** Флаг мира, без которого сюда нельзя попасть с карты мира. */
+  unlockFlag?: string;
+  /** Рекомендуемый уровень (для карты мира и выбора этажа). */
+  lvl?: string;
+  /** Цвета временной графики (этажи пещеры без картинок). */
+  theme?: { floor: number; wall: number; accent: number };
+  /** Ключ фоновой музыки из MUSIC (client/public/assets/music). Нет файла - тишина. */
+  music?: string;
 }
 
-export const LOCATIONS: Record<LocId, LocationDef> = {
+export const LOCATIONS: Record<LocId, LocationDef> = <Record<LocId, LocationDef>><unknown>{
   edge: {
     id: 'edge', name: 'Лесная опушка', indoor: false, spawns: [], respawn: 'none',
     backdrop: ['forest/forest_edge', 'forest/forest_edge'],
@@ -67,7 +80,7 @@ export const LOCATIONS: Record<LocId, LocationDef> = {
     ],
   },
   village: {
-    id: 'village', name: 'Заброшенная деревня', indoor: false, spawns: [], respawn: 'none',
+    id: 'village', name: 'Заброшенная деревня', indoor: false, spawns: [], respawn: 'none', lvl: '1', music: 'village',
     backdrop: ['village/village_ruined', 'village/village_restored', 'village/village_smith'],
     // Сетка под фон assets/village/*.jpg (1280x960), генератор: tools/village_map.py.
     // Фоны: разрушенная, после ремонта дома, после ремонта с освобождённым кузнецом (флаг smithFreed).
@@ -86,7 +99,7 @@ export const LOCATIONS: Record<LocId, LocationDef> = {
       'X..........................t........m...',
       'X.....m...t....XXX....XXX...............',
       'X.X.X..........XXXXXXXXXX...............',
-      'X.XXXXXXXXXXX.....XCXX...............t..',
+      'X.XXXXXXXXXXX.....XCXX.........k.....t..',
       'X.XXXXXXXXXXX.....XXXX.........t........',
       'X.XXXXXXXXXXX.....XXXX....m.............',
       'X...XXXXXXXXX.t....................XXXXX',
@@ -125,7 +138,7 @@ export const LOCATIONS: Record<LocId, LocationDef> = {
     ],
   },
   forest: {
-    id: 'forest', name: 'Лесная поляна', indoor: false, respawn: 'daily',
+    id: 'forest', name: 'Лесная поляна', indoor: false, respawn: 'daily', unlockFlag: 'unlock_forest', lvl: '1-3', music: 'forest',
     backdrop: ['forest/forest', 'forest/forest'],
     // Сетка под фон assets/forest/forest.jpg (1792x896), генератор: tools/wild_maps.py.
     spawns: [
@@ -164,12 +177,14 @@ export const LOCATIONS: Record<LocId, LocationDef> = {
     ],
   },
   lake: {
-    id: 'lake', name: 'Тихое озеро', indoor: false, respawn: 'untilFreed', freedFlag: 'lakeFreed',
+    id: 'lake', name: 'Тихое озеро', indoor: false, respawn: 'untilFreed', freedFlag: 'lakeFreed', unlockFlag: 'unlock_lake', lvl: '2-4', music: 'lake',
     backdrop: ['lake/lake', 'lake/lake'],
     // Сетка под фон assets/lake/lake.jpg (1792x896), генератор: tools/wild_maps.py. Хижина и рыбак нарисованы на фоне.
     spawns: [
       { kind: 'slime', count: 10, zone: { x: 7, y: 14, w: 42, h: 12 } },
       { kind: 'crab', count: 5, zone: { x: 18, y: 10, w: 34, h: 12 } },
+      // мини-босс у пирса (решение Димы 2026-12-13)
+      { kind: 'bigCrab', count: 1, zone: { x: 39, y: 8, w: 5, h: 2 } },
     ],
     map: [
       'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX~~~~~~~~~~~~~~~',
@@ -203,11 +218,11 @@ export const LOCATIONS: Record<LocId, LocationDef> = {
     ],
   },
   cave: {
-    id: 'cave', name: 'Пещера', indoor: false, respawn: 'daily',
+    id: 'cave', name: 'Пещера. Этаж 1: Верхние пещеры', indoor: false, respawn: 'daily', unlockFlag: caveFlag(1), lvl: '3-5', music: 'cave',
     backdrop: ['cave/cave', 'cave/cave'],
     // Сетка под фон assets/cave/cave.jpg (1792x896), генератор: tools/wild_maps.py.
     spawns: [
-      { kind: 'goblin', count: 10, zone: { x: 8, y: 9, w: 40, h: 15 } },
+      { kind: 'caveRat', count: 10, zone: { x: 8, y: 9, w: 40, h: 15 } },
     ],
     map: [
       'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX',
@@ -232,7 +247,7 @@ export const LOCATIONS: Record<LocId, LocationDef> = {
       'XXXXXXXXX................XX..................XXXXXXXXXXX',
       'XXXXXXXX.........XXX.XXXXXXXXXX................XXXXXXXXX',
       'XXXXXXXX.........XXX.XXXXXXXXXX..............XXXXXXXXXXX',
-      'XXXXXXXXXX...........XXXXXXXXXX.....XX.......XXXXXXXXXXX',
+      'XXXXXXXXXX..v........XXXXXXXXXX.....XX.......XXXXXXXXXXX',
       'XXXXXXXXXXXXXX.......XXXXXXXXXX..............XXXXXXXXXXX',
       'XXXXXXXXXXXXXX..............XXX......XXXXXX....XXXXXXXXX',
       'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX',
@@ -242,6 +257,16 @@ export const LOCATIONS: Record<LocId, LocationDef> = {
   },
 };
 
+// Этажи пещеры 2-10: карты из генератора (shared/caves.ts), графика временная.
+for (const f of CAVE_FLOORS) {
+  const gen = generateCave(f);
+  const id = `cave${f.n}` as CaveFloorId;
+  LOCATIONS[id] = {
+    id, name: `Пещера. Этаж ${f.n}: ${f.name}`, indoor: false, respawn: 'daily', map: gen.map, spawns: gen.spawns,
+    unlockFlag: caveFlag(f.n), lvl: f.lvl, theme: f.theme, music: f.boss ? 'boss' : 'cave',
+  };
+}
+
 /** Точки на карте мира. Новые места добавляются сюда. */
 // Карта мира - картинки Димы (assets/world/*.jpg), показываем ту, где видны все открытые места.
 export const WORLD_MAP_IMAGES: { img: string; flag?: string }[] = [
@@ -250,12 +275,12 @@ export const WORLD_MAP_IMAGES: { img: string; flag?: string }[] = [
   { img: 'world/map_1_forest' },
 ];
 /** Места на карте: x, y - подпись места на картинке, в процентах. */
-export interface MapNode { id: string; name: string; x: number; y: number; loc: LocId; unlockFlag?: string }
+export interface MapNode { id: string; name: string; x: number; y: number; loc: LocId; unlockFlag?: string; lvl?: string }
 export const WORLD_MAP: MapNode[] = [
-  { id: 'village', name: 'Деревня', x: 40.9, y: 57.7, loc: 'village' },
-  { id: 'forest', name: 'Лесная поляна', x: 26.8, y: 39.9, loc: 'forest', unlockFlag: 'unlock_forest' },
-  { id: 'lake', name: 'Тихое озеро', x: 57.6, y: 34.7, loc: 'lake', unlockFlag: 'unlock_lake' },
-  { id: 'cave', name: 'Пещера', x: 67.7, y: 51.4, loc: 'cave', unlockFlag: 'unlock_cave' },
+  { id: 'village', name: 'Деревня', x: 40.9, y: 57.7, loc: 'village', lvl: '1' },
+  { id: 'forest', name: 'Лесная поляна', x: 26.8, y: 39.9, loc: 'forest', unlockFlag: 'unlock_forest', lvl: '1-3' },
+  { id: 'lake', name: 'Тихое озеро', x: 57.6, y: 34.7, loc: 'lake', unlockFlag: 'unlock_lake', lvl: '2-4' },
+  { id: 'cave', name: 'Пещера', x: 67.7, y: 51.4, loc: 'cave', unlockFlag: 'unlock_cave', lvl: '3-10' },
 ];
 
 // ---------- Задания ----------
@@ -317,9 +342,38 @@ export const QUESTS: QuestDef[] = [
       { type: 'interact', target: 'fisherman', text: 'Поговорите с рыбаком' },
     ],
     rewardXp: 100,
-    onComplete: { setFlags: ['lakeFreed', 'fishing', 'unlock_cave'], message: 'Рыбак научил вас рыбачить! Озеро теперь безопасно навсегда. На карте мира появилась Пещера.' },
+    onComplete: { setFlags: ['lakeFreed', 'fishing', 'unlock_cave', caveFlag(1)], next: 'cave', message: 'Рыбак научил вас рыбачить! Озеро теперь безопасно навсегда. На карте мира появилась Пещера.' },
+  },
+  {
+    id: 'cave',
+    title: 'Миссия 3. Спасение кузнеца',
+    intro: 'Рыбак рассказал, что гоблины утащили в пещеру деревенского кузнеца. Говорят, его держат на самом дне, у Короля гоблинов.',
+    steps: [
+      { type: 'visit', loc: 'cave', text: 'Спуститесь в пещеру' },
+      { type: 'flag', flag: caveFlag(5), text: 'Пробейтесь до логова пещерной крысы (этаж 5)' },
+      { type: 'flag', flag: 'boss_bigCaveRat', text: 'Победите Большую пещерную крысу' },
+      { type: 'flag', flag: caveFlag(10), text: 'Спуститесь в тронный зал (этаж 10)' },
+      { type: 'flag', flag: 'boss_goblinKing', text: 'Победите Короля гоблинов' },
+      { type: 'interact', target: 'cage', text: 'Откройте клетку и освободите кузнеца' },
+      { type: 'interact', target: 'smith', text: 'Навестите кузнеца в деревне' },
+    ],
+    rewardXp: 400,
+    onComplete: { setFlags: ['forge'], message: 'Кузнец обжился в деревне и открыл кузницу! Теперь он может улучшить ваше снаряжение.' },
   },
 ];
+
+export const SMITH_LINES = {
+  freed: [
+    'Неужто люди? Я уж думал, сгнию в этой клетке...',
+    'Спасибо вам! Гоблины заставляли меня ковать им ножи день и ночь.',
+    'Я слышал, вы отстроили деревню у ручья. Пустите старого кузнеца? Я поставлю там кузницу.',
+  ],
+  welcome: [
+    'Ну вот, горн снова горит! Тут мне и место.',
+    'Приносите снаряжение: металл у меня добрый, сделаю вдвое крепче.',
+  ],
+  idle: ['Заходите, подправлю снаряжение.', 'Гоблины говорили про старую кузницу глубоко под землёй. Адский огонь... Сказки, наверное.'],
+};
 
 export const FISHERMAN_LINES = {
   before: ['Осторожно! Слизни и крабы захватили берег, я тут неделю из хижины не выхожу...'],

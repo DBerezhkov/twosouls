@@ -16,9 +16,9 @@ for (const a of Object.keys(OBJ_SIZE) as ObjArt[]) drawObject(P, a);
 let unreachable = 0;
 for (const id of Object.keys(LOCATIONS) as LocId[]) {
   const m = getMap(id);
-  for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) drawGroundTile(P, m.ground[y][x], x * 32, y * 32, x, y, (dx, dy) => m.ground[y + dy]?.[x + dx] ?? 'T');
+  for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) drawGroundTile(P, m.ground[y][x], x * 32, y * 32, x, y, (dx, dy) => m.ground[y + dy]?.[x + dx] ?? 'T', LOCATIONS[id].theme);
   const from = id === 'edge' ? m.start! : m.arrival;
-  if (id === 'edge' || id === 'village') { // от входа должен быть путь до выхода в туман
+  if (id === 'edge' || id === 'village' || id.startsWith('cave')) { // от входа должен быть путь до выхода в туман
     let ex: { x: number; y: number } | null = null;
     for (let y = 0; y < m.h && !ex; y++) for (let x = 0; x < m.w; x++) if (m.exits[y][x]) { ex = { x: x * 32 + 16, y: y * 32 + 16 }; break; }
     const path = findPath(m, from.x, from.y, ex!.x, ex!.y, 20000);

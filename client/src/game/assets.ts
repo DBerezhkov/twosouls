@@ -1,0 +1,36 @@
+// Единый каталог ассетов клиента: что рисовать для каждого монстра и какая музыка у локации.
+// Временная графика заменяется здесь (или новым листом в tools/monster_sheet.py) без правки игровой логики.
+import type { MonsterKind } from '../../../shared/config.ts';
+import { MONSTER_SHEETS } from './monsters.gen.ts';
+
+export interface MonArt { sheet: string; w: number; h: number; foot: number; scale: number; tint?: number }
+
+/** Монстр из существующего листа: k - во сколько раз крупнее, tint - временная перекраска. */
+const from = (sheet: string, k = 1, tint?: number): MonArt => {
+  const s = MONSTER_SHEETS[sheet];
+  return { sheet, w: s.w, h: s.h, foot: s.foot, scale: s.scale * k, tint };
+};
+
+export const MONSTER_ART: Record<MonsterKind, MonArt> = {
+  rat: from('rat'), deer: from('deer'), slime: from('slime'), crab: from('crab'), goblin: from('goblin'),
+  bigCrab: from('crab', 1.6, 0xff9070),
+  caveRat: from('rat', 1.1, 0x9a9aa8),
+  caveSlime: from('slime', 1.15, 0x9aff8a),
+  caveGoblin: from('goblin', 1, 0xc8d0a0),
+  bigCaveRat: from('rat', 2.4, 0xb0a090),
+  caveCrab: from('crab', 1.1, 0x90b8d0),
+  strongSlime: from('slime', 1.3, 0x6080ff),
+  goblinArcher: from('goblin', 0.95, 0xa0d8a0),
+  goblinGuard: from('goblin', 1.1, 0xa0a8c0),
+  goblinElite: from('goblin', 1.2, 0xd09090),
+  goblinKing: from('goblin', 2, 0xffd070),
+};
+
+/** Листы монстров для загрузки (ключ текстуры mon_<лист>). */
+export const MONSTER_SHEET_KEYS = Object.keys(MONSTER_SHEETS);
+
+/** Фоновая музыка: ключ из LocationDef.music -> файл в client/public/assets. Пока есть только деревня. */
+export const MUSIC: Record<string, string> = {
+  village: 'music/village.mp3',
+  // forest: 'music/forest.mp3', lake: 'music/lake.mp3', cave: 'music/cave.mp3', boss: 'music/boss.mp3',
+};
