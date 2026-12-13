@@ -69,6 +69,8 @@ export const DEV_MODE = process.env.DEV_MODE === '1';
 /** Тестовый режим (TEST_MODE=1): все места открыты для перехода, новую игру можно начать одному.
  *  Флаги в сохранение не пишутся: выключили - мир снова идёт по сюжету. */
 export const TEST_MODE = process.env.TEST_MODE === '1';
+/** Старт одному для всех, без тестового режима (решение Димы 2026-12-13, пока идёт тестирование). */
+export const SOLO_START = true;
 /** Плиты первого зала храма. */
 const PLATES = getMap('temple').objects.filter(o => o.kind === 'plate');
 /** objState для клиентов: без ответа загадки рун. */

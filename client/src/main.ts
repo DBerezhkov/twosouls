@@ -112,7 +112,7 @@ function showSettings() {
 // ---------------- лобби ----------------
 
 interface LobbyState {
-  id: string; code: string; started: boolean; you: number; testMode?: boolean;
+  id: string; code: string; started: boolean; you: number; testMode?: boolean; soloStart?: boolean;
   members: { slot: number; name: string; cls: ClassId | null; gender: Gender | null; ready: boolean; online: boolean }[];
 }
 
@@ -147,7 +147,7 @@ function renderLobby(st: LobbyState) {
       <div class="invite">Код приглашения: <b>${st.code}</b>
         <button id="copy">Скопировать ссылку</button></div>
       <p class="sub">${other ? `${esc(other.name)} ${other.online ? 'здесь' : 'не в сети'}${other.cls ? `, выбрал(а): ${CLASSES[other.cls].name}` : ''}${other.ready ? ' ✔ готов(а)' : ''}`
-        : (st.testMode ? 'Тестовый режим: можно начать одному, нажмите «Готов!». Или отправьте код напарнику.' : 'Отправьте код или ссылку напарнику. Начать новую игру можно только вдвоём.')}</p>
+        : (st.testMode ? 'Тестовый режим: можно начать одному, нажмите «Готов!». Или отправьте код напарнику.' : st.soloStart ? 'Можно начать одному: нажмите «Готов!». Или отправьте код напарнику и дождитесь его.' : 'Отправьте код или ссылку напарнику. Начать новую игру можно только вдвоём.')}</p>
       <div class="picks"></div>
       <div class="desc"></div>
       <div class="btns">

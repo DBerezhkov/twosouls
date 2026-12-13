@@ -7,7 +7,7 @@ import { Server, type Socket } from 'socket.io';
 import type { ClassId, Gender } from '../../shared/config.ts';
 import type { WorldFile } from '../../shared/types.ts';
 import { findByCode, getWorld, initStore, newCode, newId, worldsOf, writeWorld } from './store.ts';
-import { DEV_MODE, initialSave, TEST_MODE, WorldRuntime } from './world.ts';
+import { DEV_MODE, initialSave, SOLO_START, TEST_MODE, WorldRuntime } from './world.ts';
 import { touchPlayer } from './players.ts';
 
 const PORT = Number(process.env.PORT ?? 3000);
@@ -43,7 +43,7 @@ function lobbyState(wf: WorldFile) {
   const online = lobbySockets.get(wf.meta.id) ?? new Set();
   const onlineTokens = new Set([...online].map(s => (s.data as Sess).token));
   return {
-    id: wf.meta.id, code: wf.meta.code, started: wf.meta.started, testMode: TEST_MODE,
+    id: wf.meta.id, code: wf.meta.code, started: wf.meta.started, testMode: TEST_MODE, soloStart: TEST_MODE || SOLO_START,
     members: wf.meta.members.map(m => ({ slot: m.slot, name: m.name, cls: m.cls ?? null, gender: m.gender ?? null, ready: m.ready, online: onlineTokens.has(m.token) })),
   };
 }
@@ -167,7 +167,7 @@ io.on('connection', (socket) => {
     me.ready = !!d?.ready;
     const ms = wf.meta.members;
     const pairOk = ms.length === 2 && ms[0].cls !== ms[1].cls;
-    if ((pairOk || (TEST_MODE && ms.length === 1)) && ms.every(m => m.ready && m.cls && m.gender)) {
+    if ((pairOk || ((TEST_MODE || SOLO_START) && ms.length === 1)) && ms.every(m => m.ready && m.cls && m.gender)) {
       wf.meta.started = true;
       wf.save = initialSave(ms.map(m => ({ slot: m.slot, name: m.name, cls: m.cls!, gender: m.gender! })));
       writeWorld(wf);

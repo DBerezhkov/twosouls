@@ -1,5 +1,6 @@
 // Тестовый режим сервера (TEST_MODE=1): одному можно начать игру, все места открыты для перехода,
-// флаги в сохранение не пишутся. С аргументом off проверяется обычный режим: одному не начать, места закрыты.
+// флаги в сохранение не пишутся. С аргументом off проверяется обычный режим: одному начать можно (SOLO_START),
+// но тестового режима нет.
 // Запуск: npx tsx tests/testmode.ts && npx tsx tests/testmode.ts off
 import { Bot, check, finish, sleep, startServer, waitFor } from './bot.ts';
 
@@ -19,7 +20,11 @@ async function main() {
   const lobby = [...A.events].reverse().find(e => e.ev === 'lobby')?.d;
   check(!!lobby && !!lobby.testMode === on, on ? 'лобби знает о тестовом режиме' : 'лобби без тестового режима');
   if (!on) {
-    check(!A.had('started'), 'одному новую игру не начать');
+    await waitFor(() => A.had('started'), 3000, 'старт одному без тестового режима');
+    check(!!lobby.soloStart, 'одному можно начать и без тестового режима (SOLO_START)');
+    await A.call('enterWorld', { id: cr.id });
+    await waitFor(() => A.world && A.snap, 3000, 'init');
+    check(!A.world!.test, 'клиенту тестовый режим не передан');
     A.s.close();
     return;
   }
