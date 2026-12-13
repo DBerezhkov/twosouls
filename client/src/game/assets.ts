@@ -23,7 +23,7 @@ export const MONSTER_ART: Record<MonsterKind, MonArt> = {
   rat: from('rat'), deer: from('deer'), slime: from('slime'), crab: from('crab'), goblin: from('goblin'),
   bigCrab: anim('bigCrab'),
   caveRat: anim('caveRat'),
-  caveSlime: from('slime', 1.15, 0x9aff8a),
+  caveSlime: anim('caveSlime'),
   caveGoblin: from('goblin', 1, 0xc8d0a0),
   bigCaveRat: from('rat', 2.4, 0xb0a090),
   caveCrab: from('crab', 1.1, 0x90b8d0),

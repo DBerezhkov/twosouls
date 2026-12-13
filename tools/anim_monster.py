@@ -18,6 +18,9 @@ SHEETS = {
     # Пещерная крыса: ряды вниз, влево, вправо, вверх; 6 кадров: 4 шаг, присела, укус (между кадрами чёрточки-разделители)
     'caveRat': dict(src='assets/source/monsters/caveRat_anim.png', rows=[0, 1, 2, 3], n=6, size=44,
                     anim={'idle': [0], 'walk': [0, 1, 2, 3], 'attack': [4, 5]}),
+    # Зелёный слизень: ряды вниз, вправо, влево, вверх (волна удара во 2 ряду бьёт вправо); 7 кадров: 5 перекат, сжался, волна
+    'caveSlime': dict(src='assets/source/monsters/caveSlime_anim.png', rows=[0, 2, 1, 3], n=7, size=42, norm=False,
+                      anim={'idle': [0, 4], 'walk': [0, 1, 2, 3, 4], 'attack': [5, 6]}),
 }
 
 
@@ -73,7 +76,9 @@ for kind, d in SHEETS.items():
     k = d['size'] * OUT_K / max(first_left[1] - first_left[0], first_left[3] - first_left[2])
     cut = [[a[y0:y1 + 1, c0:c1 + 1] for y0, y1, c0, c1 in rows[r]] for r in d['rows']]
     # художник рисует кадры разного размера: каждый кадр подгоняется к первому кадру ряда по площади тела
-    fk = [[min(1.35, max(0.8, (body_area(row[0]) / max(1, body_area(f))) ** 0.5)) for f in row] for row in cut]
+    # (norm=False - не подгонять: у слизня сплющенные кадры и волна задуманы такими)
+    fk = [[min(1.35, max(0.8, (body_area(row[0]) / max(1, body_area(f))) ** 0.5)) if d.get('norm', True) else 1.0
+           for f in row] for row in cut]
     # ширина кадра с запасом под смещение по центру тела, высота - по самой высокой полосе
     half = max(max(body_cx(f), f.shape[1] - body_cx(f)) * fk[r][i] for r, row in enumerate(cut) for i, f in enumerate(row))
     fw = int(np.ceil(2 * half * k)) + PAD * 2
