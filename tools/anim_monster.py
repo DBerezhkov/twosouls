@@ -11,16 +11,38 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 OUT_K = 2  # атлас вдвое крупнее, в игре масштаб 1/OUT_K
 PAD = 2
+def S(kind, rows, n, size, anim=None, **kw):
+    """Лист assets/source/monsters/<вид>_anim.png: rows - ряды листа для направлений игры (вниз, влево, вправо, вверх)."""
+    return dict(src=f'assets/source/monsters/{kind}_anim.png', rows=rows, n=n, size=size,
+                anim=anim or {'idle': [0], 'walk': [0, 1, 2, 3], 'attack': [4, 5]}, **kw)
+
+
 SHEETS = {
     # Большой краб (босс озера): ряды вниз, влево, вправо; 10 кадров: 2 стойка, 4 шаг, 4 удар (замах, удар, пыль)
     'bigCrab': dict(src='assets/source/monsters/bigCrab_anim.png', rows=[0, 1, 2, 0], n=10, size=100,
                     anim={'idle': [0, 1], 'walk': [2, 3, 4, 5], 'attack': [6, 7, 8, 9]}),
     # Пещерная крыса: ряды вниз, влево, вправо, вверх; 6 кадров: 4 шаг, присела, укус (между кадрами чёрточки-разделители)
-    'caveRat': dict(src='assets/source/monsters/caveRat_anim.png', rows=[0, 1, 2, 3], n=6, size=44,
+    'caveRat': dict(src='assets/source/monsters/caveRat_anim.png', rows=[0, 1, 2, 3], n=6, size=60,
                     anim={'idle': [0], 'walk': [0, 1, 2, 3], 'attack': [4, 5]}),
     # Зелёный слизень: ряды вниз, вправо, влево, вверх (волна удара во 2 ряду бьёт вправо); 7 кадров: 5 перекат, сжался, волна
     'caveSlime': dict(src='assets/source/monsters/caveSlime_anim.png', rows=[0, 2, 1, 3], n=7, size=42, norm=False,
                       anim={'idle': [0, 4], 'walk': [0, 1, 2, 3, 4], 'attack': [5, 6]}),
+    # листы 2026-12-13 (вечер): 6 кадров = 4 шаг + 2 удар, если не сказано иное; grid - ряды слиплись, режем по высоте
+    'caveGoblin': S('caveGoblin', [0, 1, 2, 3], 8, 56, {'idle': [0], 'walk': [0, 1, 2, 3, 4], 'attack': [5, 6, 7]}),
+    'goblinElite': S('goblinElite', [0, 1, 2, 3], 7, 80, {'idle': [0], 'walk': [0, 1, 2, 3, 4], 'attack': [5, 6]}),
+    'goblinArcher': S('goblinArcher', [0, 2, 3, 1], 6, 56),
+    'goblinKing': S('goblinKing', [0, 2, 3, 1], 6, 112),
+    'goblinWarrior': S('goblinWarrior', [0, 2, 1, 3], 6, 68),
+    'campArcher': S('campArcher', [0, 2, 1, 3], 6, 58),
+    'goblinGuard': S('goblinGuard', [0, 1, 2, 3], 6, 74, grid=4),
+    'wolf': S('wolf', [0, 2, 1, 3], 6, 70),
+    'direWolf': S('direWolf', [0, 2, 1, 3], 6, 82),
+    'spider': S('spider', [0, 2, 1, 3], 6, 64),
+    'spiderQueen': S('spiderQueen', [0, 2, 1, 3], 6, 132),
+    'skeleton': S('skeleton', [0, 1, 2, 3], 6, 96, grid=4),
+    'skeletonWarrior': S('skeletonWarrior', [0, 1, 2, 3], 6, 100),
+    'ghost': S('ghost', [0, 1, 2, 3], 6, 88),
+    'risenKnight': S('risenKnight', [0, 1, 2, 3], 6, 118, grid=4),
 }
 
 
@@ -37,14 +59,25 @@ def runs(v, gap):
     return out
 
 
-def frames_of(a, n):
-    """Ряды атласа и кадры в каждом: полосы по прозрачности, слипшиеся кадры делятся по самому узкому месту."""
+def frames_of(a, n, grid=0):
+    """Ряды атласа и кадры в каждом: полосы по прозрачности (grid - ровно столько рядов по высоте листа),
+    слипшиеся кадры делятся по самому узкому месту."""
     al = a[..., 3] > 40
-    bands = runs(al.any(1), 15)
+    if grid:
+        hh = a.shape[0] / grid
+        bands = []
+        for i in range(grid):  # внутри своей полосы - по краям рисунка
+            y0, y1 = round(i * hh), round((i + 1) * hh) - 1
+            ys = np.nonzero(al[y0:y1 + 1].any(1))[0]
+            bands.append([y0 + ys.min(), y0 + ys.max()])
+    else:
+        bands = runs(al.any(1), 15)
     rows = []
     for y0, y1 in bands:
         prof = al[y0:y1 + 1].sum(0)
         cols = [c for c in runs(prof > 0, 3) if c[1] - c[0] >= 10]  # тонкие линии-разделители не кадры
+        med = float(np.median([c[1] - c[0] for c in cols]))
+        cols = [c for c in cols if c[1] - c[0] >= 0.35 * med]  # летящая стрела и прочие обрывки не кадры
         while len(cols) < n:  # самый широкий кусок пополам по минимуму профиля в средней трети
             i = max(range(len(cols)), key=lambda k: cols[k][1] - cols[k][0])
             c0, c1 = cols[i]; w = c1 - c0
@@ -70,8 +103,9 @@ def body_cx(f):
 
 meta = {}
 for kind, d in SHEETS.items():
-    a = np.asarray(Image.open(ROOT / d['src']).convert('RGBA'))
-    rows = frames_of(a, d['n'])
+    a = np.asarray(Image.open(ROOT / d['src']).convert('RGBA')).copy()
+    a[a[..., 3] <= 40] = 0  # шум фона и слабое свечение
+    rows = frames_of(a, d['n'], d.get('grid', 0))
     first_left = rows[d['rows'][1]][0]
     k = d['size'] * OUT_K / max(first_left[1] - first_left[0], first_left[3] - first_left[2])
     cut = [[a[y0:y1 + 1, c0:c1 + 1] for y0, y1, c0, c1 in rows[r]] for r in d['rows']]
