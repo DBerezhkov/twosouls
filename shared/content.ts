@@ -436,8 +436,8 @@ export const QUESTS: QuestDef[] = [
     intro: 'Говорят, ключ от древнего храма похоронен вместе с последним рыцарем ордена. Но рыцарь не спит спокойно.',
     steps: [
       { type: 'visit', loc: 'cemetery', text: 'Отправьтесь на Старое кладбище' },
-      { type: 'flag', flag: 'crypt1_read', text: 'Осмотрите Северный склеп' },
-      { type: 'flag', flag: 'crypt2_read', text: 'Осмотрите Восточный склеп' },
+      { type: 'flag', flag: 'crypt1_read', text: 'Осмотрите Западный склеп' },
+      { type: 'flag', flag: 'crypt2_read', text: 'Осмотрите Северный склеп' },
       { type: 'flag', flag: 'boss_risenKnight', text: 'Откройте склеп рыцаря и победите Восставшего рыцаря' },
     ],
     rewardXp: 2000,

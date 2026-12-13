@@ -36,8 +36,8 @@ export const REGIONS: RegionDef[] = [
   { id: 'cemetery', name: 'Старое кладбище', lvl: '14-16', music: 'cemetery', dark: 0.22,
     theme: { floor: 0x4b5244, wall: 0x1c2118, accent: 0x9affc8, outdoor: true },
     unlockFlag: 'unlock_cemetery' },
-  { id: 'crypt1', name: 'Северный склеп', lvl: '14-15', theme: CRYPT, music: 'cemetery', parent: 'cemetery', dark: 0.3 },
-  { id: 'crypt2', name: 'Восточный склеп', lvl: '15', theme: CRYPT, music: 'cemetery', parent: 'cemetery', dark: 0.3 },
+  { id: 'crypt1', name: 'Западный склеп', lvl: '14-15', theme: CRYPT, music: 'cemetery', parent: 'cemetery', dark: 0.3 },
+  { id: 'crypt2', name: 'Северный склеп', lvl: '15', theme: CRYPT, music: 'cemetery', parent: 'cemetery', dark: 0.3 },
   { id: 'crypt3', name: 'Склеп рыцаря', lvl: '16', theme: CRYPT, music: 'boss', parent: 'cemetery', dark: 0.3 },
   // катакомбы (версия 0.4): пять секций, в последней Страж адской кузницы
   { id: 'catacombs', name: 'Катакомбы. Древние коридоры', lvl: '18', theme: CATA, music: 'catacombs', dark: 0.25,
