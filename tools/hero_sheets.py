@@ -25,7 +25,7 @@ PAD = 4
 # Шаг из PixelLab (assets/source/heroes/pixellab/<герой>/walk_<сторона>_<0..5>.png, стойка ref_<сторона>.png):
 # герой -> комплект, у которого шаг заменён. Кадры встают столбцами COLS..COLS+5 в строки этого комплекта.
 PL_DIR = os.path.join(SRC, 'pixellab')
-PL_WALK = {'knight_m': 0, 'knight_f': 0}
+PL_WALK = {'knight_m': 0, 'knight_f': 0, 'mage_f': 0}
 PL_SIDE = ['south', 'east', 'north', 'west']  # направление атласа -> сторона PixelLab
 PL_N = 6
 
