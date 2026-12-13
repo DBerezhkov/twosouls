@@ -1,6 +1,7 @@
 // Контент мира: карты, объекты, задания. Логика движка сюда не лезет.
 import type { MonsterKind } from './config.ts';
-import { CAVE_FLOORS, caveFlag, generateArea, generateCave } from './caves.ts';
+import { AREA_MAPS } from './areas.ts';
+import { CAVE_FLOORS, caveFlag } from './caves.ts';
 import { campFlag, REGIONS, type RegionId } from './regions.ts';
 import { TEMPLE_MAPS, TEMPLE_ROOMS, type TempleId } from './temple.ts';
 
@@ -270,9 +271,9 @@ export const LOCATIONS: Record<LocId, LocationDef> = <Record<LocId, LocationDef>
   },
 };
 
-// Этажи пещеры 2-10: карты из генератора (shared/caves.ts), графика временная.
+// Этажи пещеры 2-10: постоянные карты (shared/areas.ts), графика временная.
 for (const f of CAVE_FLOORS) {
-  const gen = generateCave(f);
+  const gen = AREA_MAPS[`cave${f.n}`];
   const id = `cave${f.n}` as CaveFloorId;
   LOCATIONS[id] = {
     id, name: `Пещера. Этаж ${f.n}: ${f.name}`, indoor: false, respawn: 'daily', map: gen.map, spawns: gen.spawns,
@@ -282,7 +283,7 @@ for (const f of CAVE_FLOORS) {
 
 // Области версии 0.3: лагерь, тёмный лес, кладбище, склепы (shared/regions.ts).
 for (const r of REGIONS) {
-  const gen = generateArea(r, r.name);
+  const gen = AREA_MAPS[r.id];
   LOCATIONS[r.id] = {
     id: r.id, name: r.name, indoor: false, respawn: 'daily', map: gen.map, spawns: gen.spawns,
     unlockFlag: r.unlockFlag, lvl: r.lvl, theme: r.theme, music: r.music, parent: r.parent, dark: r.dark,

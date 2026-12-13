@@ -1,12 +1,12 @@
-// Области версии 0.3: заброшенный лагерь гоблинов (три участка), тёмный лес, старое кладбище и склепы.
-// Карты строит генератор (shared/caves.ts), графика временная. Когда появятся картинки, область
-// переводится на фон (backdrop) с ручной картой, как лес и озеро.
-import { caveFlag, caveFloorOf, caveId, CAVE_FLOOR_COUNT, type AreaGenDef } from './caves.ts';
+// Области 0.3-0.4: заброшенный лагерь гоблинов (три участка), тёмный лес, старое кладбище, склепы, катакомбы.
+// Карты постоянные (shared/areas.ts), графика временная. Когда появятся картинки, область
+// переводится на фон (backdrop) с картой, размеченной по картинке, как лес и озеро.
+import { caveFlag, caveFloorOf, caveId, CAVE_FLOOR_COUNT } from './caves.ts';
 
 export type RegionId = 'camp' | 'camp2' | 'camp3' | 'darkForest' | 'cemetery' | 'crypt1' | 'crypt2' | 'crypt3'
   | 'catacombs' | 'cata2' | 'cata3' | 'cata4' | 'cata5';
 
-export interface RegionDef extends AreaGenDef {
+export interface RegionDef {
   id: RegionId;
   name: string;
   lvl: string;
@@ -24,45 +24,32 @@ const CRYPT = { floor: 0x4a4a52, wall: 0x1c1c22, accent: 0x9ab0ff };
 const CATA = { floor: 0x4e3e38, wall: 0x1c1210, accent: 0xff5030 };
 
 export const REGIONS: RegionDef[] = [
-  { id: 'camp', name: 'Заброшенный лагерь. Внешний частокол', lvl: '10-11', seed: 1101, rooms: 6, theme: CAMP, music: 'camp',
-    unlockFlag: 'camp_1', deco: ['tents', 'barrels', 'crates', 'fences'], end: 'u',
-    mobs: [{ kind: 'goblinWarrior', count: 6 }, { kind: 'campArcher', count: 3 }] },
-  { id: 'camp2', name: 'Заброшенный лагерь. Палаточный двор', lvl: '11', seed: 1202, rooms: 6, theme: CAMP, music: 'camp',
-    unlockFlag: 'camp_2', deco: ['tents', 'bonfires', 'carts', 'barrels'], end: 'u',
-    mobs: [{ kind: 'goblinWarrior', count: 4 }, { kind: 'campArcher', count: 4 }, { kind: 'campGuard', count: 2 }] },
-  { id: 'camp3', name: 'Заброшенный лагерь. Склад вождя', lvl: '12', seed: 1303, rooms: 5, theme: CAMP, music: 'camp',
-    unlockFlag: 'camp_3', deco: ['crates', 'barrels', 'tents', 'fences'], end: 'h',
-    mobs: [{ kind: 'campGuard', count: 5 }, { kind: 'campArcher', count: 3 }] },
-  { id: 'darkForest', name: 'Тёмный лес', lvl: '12-14', seed: 1404, rooms: 5, music: 'darkForest', dark: 0.28,
+  { id: 'camp', name: 'Заброшенный лагерь. Внешний частокол', lvl: '10-11', theme: CAMP, music: 'camp',
+    unlockFlag: 'camp_1' },
+  { id: 'camp2', name: 'Заброшенный лагерь. Палаточный двор', lvl: '11', theme: CAMP, music: 'camp',
+    unlockFlag: 'camp_2' },
+  { id: 'camp3', name: 'Заброшенный лагерь. Склад вождя', lvl: '12', theme: CAMP, music: 'camp',
+    unlockFlag: 'camp_3' },
+  { id: 'darkForest', name: 'Тёмный лес', lvl: '12-14', music: 'darkForest', dark: 0.28,
     theme: { floor: 0x3e4a32, wall: 0x101a0c, accent: 0xb0c8ff, outdoor: true },
-    unlockFlag: 'unlock_darkForest', deco: ['trees', 'bushes', 'webs', 'rocks'], boss: 'spiderQueen',
-    mobs: [{ kind: 'wolf', count: 6 }, { kind: 'direWolf', count: 3 }, { kind: 'spider', count: 6 }] },
-  { id: 'cemetery', name: 'Старое кладбище', lvl: '14-16', seed: 1505, rooms: 7, music: 'cemetery', dark: 0.22,
+    unlockFlag: 'unlock_darkForest' },
+  { id: 'cemetery', name: 'Старое кладбище', lvl: '14-16', music: 'cemetery', dark: 0.22,
     theme: { floor: 0x4b5244, wall: 0x1c2118, accent: 0x9affc8, outdoor: true },
-    unlockFlag: 'unlock_cemetery', deco: ['graves', 'deadTrees', 'fences'], extras: ['1', '2', '3'],
-    mobs: [{ kind: 'skeleton', count: 6 }, { kind: 'ghost', count: 4 }, { kind: 'skeletonWarrior', count: 3 }] },
-  { id: 'crypt1', name: 'Северный склеп', lvl: '14-15', seed: 1601, rooms: 4, theme: CRYPT, music: 'cemetery', parent: 'cemetery', dark: 0.3,
-    deco: ['torches', 'graves'], end: 'l', mobs: [{ kind: 'skeleton', count: 3 }, { kind: 'ghost', count: 2 }] },
-  { id: 'crypt2', name: 'Восточный склеп', lvl: '15', seed: 1702, rooms: 4, theme: CRYPT, music: 'cemetery', parent: 'cemetery', dark: 0.3,
-    deco: ['torches', 'graves'], end: 'l', mobs: [{ kind: 'skeletonWarrior', count: 3 }, { kind: 'ghost', count: 2 }] },
-  { id: 'crypt3', name: 'Склеп рыцаря', lvl: '16', seed: 1803, rooms: 3, theme: CRYPT, music: 'boss', parent: 'cemetery', dark: 0.3,
-    deco: ['torches'], boss: 'risenKnight', mobs: [{ kind: 'skeleton', count: 2 }] },
+    unlockFlag: 'unlock_cemetery' },
+  { id: 'crypt1', name: 'Северный склеп', lvl: '14-15', theme: CRYPT, music: 'cemetery', parent: 'cemetery', dark: 0.3 },
+  { id: 'crypt2', name: 'Восточный склеп', lvl: '15', theme: CRYPT, music: 'cemetery', parent: 'cemetery', dark: 0.3 },
+  { id: 'crypt3', name: 'Склеп рыцаря', lvl: '16', theme: CRYPT, music: 'boss', parent: 'cemetery', dark: 0.3 },
   // катакомбы (версия 0.4): пять секций, в последней Страж адской кузницы
-  { id: 'catacombs', name: 'Катакомбы. Древние коридоры', lvl: '18', seed: 1901, rooms: 6, theme: CATA, music: 'catacombs', dark: 0.25,
-    unlockFlag: 'cata_1', deco: ['statues', 'seals', 'torches'], end: 'v',
-    mobs: [{ kind: 'cryptKnight', count: 5 }, { kind: 'stoneGuard', count: 3 }] },
-  { id: 'cata2', name: 'Катакомбы. Огненные залы', lvl: '18-19', seed: 2002, rooms: 6, theme: CATA, music: 'catacombs', dark: 0.25,
-    unlockFlag: 'cata_2', deco: ['lava', 'redCrystals', 'torches'], end: 'v',
-    mobs: [{ kind: 'imp', count: 6 }, { kind: 'fireSpirit', count: 3 }] },
-  { id: 'cata3', name: 'Катакомбы. Зал статуй', lvl: '19', seed: 2103, rooms: 6, theme: CATA, music: 'catacombs', dark: 0.25,
-    unlockFlag: 'cata_3', deco: ['statues', 'seals', 'redCrystals'], end: 'v',
-    mobs: [{ kind: 'stoneGuard', count: 4 }, { kind: 'cryptKnight', count: 4 }] },
-  { id: 'cata4', name: 'Катакомбы. Лавовые мосты', lvl: '19-20', seed: 2204, rooms: 6, theme: CATA, music: 'catacombs', dark: 0.25,
-    unlockFlag: 'cata_4', deco: ['lava', 'redCrystals', 'statues'], end: 'v',
-    mobs: [{ kind: 'demon', count: 4 }, { kind: 'fireSpirit', count: 3 }, { kind: 'imp', count: 3 }] },
-  { id: 'cata5', name: 'Катакомбы. Адская кузница', lvl: '20', seed: 2305, rooms: 4, theme: CATA, music: 'boss', dark: 0.2,
-    unlockFlag: 'cata_5', deco: ['lava', 'torches'], boss: 'forgeGuardian', end: 'e',
-    mobs: [{ kind: 'imp', count: 3 }] },
+  { id: 'catacombs', name: 'Катакомбы. Древние коридоры', lvl: '18', theme: CATA, music: 'catacombs', dark: 0.25,
+    unlockFlag: 'cata_1' },
+  { id: 'cata2', name: 'Катакомбы. Огненные залы', lvl: '18-19', theme: CATA, music: 'catacombs', dark: 0.25,
+    unlockFlag: 'cata_2' },
+  { id: 'cata3', name: 'Катакомбы. Зал статуй', lvl: '19', theme: CATA, music: 'catacombs', dark: 0.25,
+    unlockFlag: 'cata_3' },
+  { id: 'cata4', name: 'Катакомбы. Лавовые мосты', lvl: '19-20', theme: CATA, music: 'catacombs', dark: 0.25,
+    unlockFlag: 'cata_4' },
+  { id: 'cata5', name: 'Катакомбы. Адская кузница', lvl: '20', theme: CATA, music: 'boss', dark: 0.2,
+    unlockFlag: 'cata_5' },
 ];
 
 // ---------- цепочки участков: пещера (10 этажей), лагерь (3), храм (4 зала), катакомбы (5 секций) ----------
