@@ -9,12 +9,13 @@ import { heroPortrait, heroTier } from './heroSprites.ts';
 import { S } from './state.ts';
 import { CHANNELS, getVolume, setVolume, sfx } from './sound.ts';
 import type { Voice } from './voice.ts';
+import { createStick, isTouch } from './stick.ts';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const h = (html: string) => { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstElementChild as HTMLElement; };
 
 const HINTS: Record<string, string> = {
-  move: 'Нажмите на землю, чтобы идти. Можно и клавишами WASD.',
+  move: isTouch ? 'Ведите пальцем по стику слева внизу, чтобы бежать. Можно и нажать на землю.' : 'Нажмите на землю, чтобы идти. Можно и клавишами WASD.',
   interact: 'Нажмите на кучу мусора: герой подойдёт и уберёт её. Мусор собирается на двоих.',
   repair: 'Нажмите на дом, чтобы построить его. Деревня восстановится вся сразу.',
   chest: 'Войдите в дом (нажмите на дверь) и откройте сундук.',
@@ -98,6 +99,7 @@ export class Hud {
         <div class="fade"><div></div></div>
       </div>`);
     document.getElementById('ui')!.appendChild(this.root);
+    if (isTouch) { createStick(this.root); this.root.classList.add('touch'); }
     this.sleepBanner = this.q('.sleepb');
     this.downedEl = this.q('.downed');
     this.q('.ab1').onclick = () => act.attackNearest();

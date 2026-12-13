@@ -3,8 +3,21 @@ import { CLASSES, type ClassId, type Gender } from '../../shared/config.ts';
 import { heroFrontCanvas } from './game/heroSprites.ts';
 import { call, getName, getToken, hello, setName, setToken, socket, type WorldSummary } from './net.ts';
 import { startGame, stopUnloadWarning, type InitData } from './game/game.ts';
+import { isTouch } from './game/stick.ts';
 
 const ui = document.getElementById('ui')!;
+
+// Телефон и планшет: игра горизонтальная. Android даёт закрепить поворот только во весь экран,
+// поэтому по первому касанию просим весь экран и горизонталь; где нельзя (iPhone), в вертикали
+// просто показывается просьба повернуть устройство (#rotate в index.html).
+if (isTouch) {
+  window.addEventListener('pointerup', () => {
+    const lock = () => (window.screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape').catch(() => {});
+    const el = document.documentElement;
+    if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen({ navigationUI: 'hide' }).then(lock, () => {});
+    else lock();
+  }, { once: true });
+}
 let currentWorld: string | null = null;
 let inGame = false;
 let firstConnect = true;

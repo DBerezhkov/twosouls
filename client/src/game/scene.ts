@@ -16,6 +16,8 @@ import { HOUSE } from './house.gen.ts';
 import { GfxPainter } from './painter.ts';
 import { S } from './state.ts';
 import { musicVolume, onVolumeChange, sfx } from './sound.ts';
+import { isTouch, stick } from './stick.ts';
+import { pid } from '../../../shared/types.ts';
 
 type Action =
   | { type: 'interact'; id: string }
@@ -53,6 +55,8 @@ export interface HudApi {
 export const DEBUG = { collisions: false, spawns: false, coords: false, objects: false };
 
 const RADIUS = 8;
+/** Наименьший зум на сенсорном экране: насколько крупно видно героя на телефоне и планшете. */
+const TOUCH_MIN_ZOOM = 1.3;
 
 /** Картинки Димы (client/public/assets). Мусор и стройматериалы хранятся в 2x, рисуются в половину. */
 const TRASH_IMG = ['trash_tent_rag', 'trash_stone_ruin', 'trash_crate_sack', 'trash_overgrown_heap', 'trash_fence_wheel'];
@@ -116,6 +120,8 @@ export class GameScene extends Phaser.Scene {
   private path: { x: number; y: number }[] = [];
   private pending: Action = null;
   target: string | null = null; // монстр
+  /** Игрок сейчас сам ведёт героя (клавиши или стик): ответный удар не перехватывает управление. */
+  private manualMove = false;
   private chaseAt = 0;
   private lastSend = 0;
   private sentMoving = false;
@@ -364,10 +370,12 @@ export class GameScene extends Phaser.Scene {
     const cam = this.cameras.main;
     const W = this.scale.width, H = this.scale.height;
     const mw = this.map.w * TILE, mh = this.map.h * TILE;
-    const outdoorZoom = (w: number, h: number) => Math.max(Math.max(W / w, H / h), Math.min(2.6, Math.sqrt((W * H) / (w * h * 0.5))));
+    // На телефоне и планшете экран меньше: карту не уменьшаем, чтобы влезла, видно меньше, но герой крупный (Дима)
+    const minZoom = isTouch ? TOUCH_MIN_ZOOM : 0;
+    const outdoorZoom = (w: number, h: number) => Math.max(minZoom, Math.max(W / w, H / h), Math.min(2.6, Math.sqrt((W * H) / (w * h * 0.5))));
     if (LOCATIONS[this.loc].indoor) { // в доме герой того же размера, что в деревне; комната посреди чёрного экрана
       const v = getMap('village');
-      cam.setZoom(outdoorZoom(v.w * TILE, v.h * TILE));
+      cam.setZoom(Math.min(outdoorZoom(v.w * TILE, v.h * TILE), (W / mw) * 0.96, (H / mh) * 0.96)); // комната целиком на экране
       this.camTarget.setPosition(mw / 2, mh / 2);
       cam.centerOn(mw / 2, mh / 2);
       return;
@@ -518,6 +526,16 @@ export class GameScene extends Phaser.Scene {
     return best;
   }
 
+  /** Монстр ударил героя: если герой ни с кем не дерётся, никуда не идёт и игрок его не ведёт - бьёт в ответ. */
+  private retaliate(monId: string) {
+    const mine = S.mine();
+    if (!mine || this.target || this.path.length || this.pending || this.manualMove) return;
+    if (mine.pose === 'downed' || mine.pose === 'sleep') return;
+    if ((mine.cls === 'knight' ? mine.equip.sword : mine.equip.staff) === undefined) return;
+    if (!S.snap?.monsters.some(m => m.id === monId && !m.dead)) return;
+    this.attack(monId);
+  }
+
   private objectAt(wx: number, wy: number): MapObj | null {
     const os = S.world?.objState ?? {};
     // здание целиком = дверь
@@ -662,7 +680,9 @@ export class GameScene extends Phaser.Scene {
       if (k.D.isDown || k.RIGHT.isDown) dx += 1;
       if (k.W.isDown || k.UP.isDown) dy -= 1;
       if (k.S.isDown || k.DOWN.isDown) dy += 1;
+      if (!dx && !dy) { dx = stick.x; dy = stick.y; }
     }
+    this.manualMove = !!(dx || dy);
     if (dx || dy) { this.path = []; this.pending = null; if (this.target) { this.target = null; socketEmit('attack', { target: null }); } }
 
     // преследование цели
@@ -985,6 +1005,7 @@ export class GameScene extends Phaser.Scene {
         if (tv) tv.flashAt = performance.now();
         if (!tp) return;
         const isPlayer = f.target.startsWith('p');
+        if (f.kind === 'monster' && f.from && f.target === pid(S.slot)) this.retaliate(f.from);
         if (f.kind === 'fireball' && f.from) {
           const fp = this.posOf(f.from);
           if (fp) {
