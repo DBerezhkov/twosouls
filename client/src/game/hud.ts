@@ -1,7 +1,7 @@
 // Интерфейс поверх игры (HTML): портреты, задание, панель способностей, чат, голос, окна.
 import { CLASSES, COOK_RECIPES, CROPS, EQUIPMENT, FOOD_ORDER, FORGE_TIERS, ITEMS, MONSTERS, TIER_MULT, TIER_NAMES, TROPHIES, type ItemId, type MonsterKind } from '../../../shared/config.ts';
 import { CAVE_FLOOR_COUNT, caveFlag } from '../../../shared/caves.ts';
-import { chainAreas } from '../../../shared/regions.ts';
+import { chainAreas, type ChainId } from '../../../shared/regions.ts';
 import { LOCATIONS, QUESTS, WORLD_MAP, WORLD_MAP_IMAGES, type LocId } from '../../../shared/content.ts';
 import { DEBUG } from './scene.ts';
 import type { ChatMsg, Inventory, PlayerPub } from '../../../shared/types.ts';
@@ -32,6 +32,8 @@ const HINTS: Record<string, string> = {
   camp: 'Лагерь из трёх участков. Ворота в следующий открываются, когда разбита охрана. Пройденные участки можно выбрать на карте мира.',
   garden: 'Посадите семя, полейте и ложитесь спать: за ночь растение растёт, политое вдвое быстрее. Засохнуть оно не может.',
   web: 'Паутинный щит: меч почти не ранит. Волшебник, сожгите паутину огненным шаром!',
+  temple: 'В храме двери открывают загадки на двоих. Если что-то пошло не так, механизм сбрасывается сам: просто начните заново.',
+  catacombs: 'Пять секций катакомб. Огненных духов огонь почти не берёт, каменных стражей плохо берёт меч.',
 };
 
 export interface HudActions {
@@ -433,7 +435,7 @@ export class Hud {
       const loc = b.dataset.loc as LocId;
       if (!loc) return;
       if (loc === S.loc) { cancel(); return; }
-      const chain = loc === 'cave' || loc === 'camp' ? loc : null;
+      const chain = loc === 'cave' || loc === 'camp' || loc === 'temple' || loc === 'catacombs' ? loc : null;
       if (chain && w?.flags[chainAreas(chain)[1].flag]) { this.openFloors(chain, onChoose!, cancel); return; }
       this.closeModal();
       onChoose!(loc);
@@ -442,15 +444,15 @@ export class Hud {
   }
 
   /** Выбор открытого этажа пещеры или участка лагеря: не нужно проходить всё заново. */
-  private openFloors(chain: 'cave' | 'camp', onChoose: (loc: LocId) => void, cancel: () => void) {
+  private openFloors(chain: ChainId, onChoose: (loc: LocId) => void, cancel: () => void) {
     const w = S.world;
     const rows: string[] = [];
     for (const a of chainAreas(chain)) {
       if (!w?.flags[a.flag]) break;
       const l = LOCATIONS[a.id as LocId];
-      rows.push(`<button class="floor" data-loc="${a.id}">${esc(l.name.replace(/^(Пещера|Заброшенный лагерь)\. /, ''))} <small>ур. ${l.lvl ?? '?'}</small></button>`);
+      rows.push(`<button class="floor" data-loc="${a.id}">${esc(l.name.replace(/^(Пещера|Заброшенный лагерь|Заброшенный храм|Катакомбы)\. /, ''))} <small>ур. ${l.lvl ?? '?'}</small></button>`);
     }
-    const title = chain === 'cave' ? 'Пещера: какой этаж?' : 'Лагерь гоблинов: какой участок?';
+    const title = { cave: 'Пещера: какой этаж?', camp: 'Лагерь гоблинов: какой участок?', temple: 'Храм: какой зал?', catacombs: 'Катакомбы: какая секция?' }[chain];
     const m = this.modal('floors', title, `<div class="floors">${rows.join('')}</div><div class="btns"><button class="stay">Остаться здесь</button></div>`);
     m.querySelector<HTMLElement>('.x')!.onclick = cancel;
     m.querySelector<HTMLElement>('.stay')!.onclick = cancel;
@@ -546,7 +548,7 @@ export class Hud {
           <button data-c="xp" data-a="100">+100 опыта</button> <button data-c="heal">Вылечить</button></label>
         <label>Снаряжение <button data-c="gear" data-a="0">обычное</button><button data-c="gear" data-a="1">улучшенное</button><button data-c="gear" data-a="2">адское</button></label>
         <label>Монстр <select class="mon">${mons}</select> <button data-c="spawn">Создать рядом</button> <button data-c="killAll">Убить всех здесь</button></label>
-        <label>Задание <button data-c="questStep">Выполнить шаг</button> <button data-c="unlockAll">Открыть все места</button> <button data-c="newDay">Новый день</button></label>
+        <label>Задание <button data-c="questStep">Выполнить шаг</button> <button data-c="unlockAll">Открыть все места</button> <button data-c="newDay">Новый день</button> <button data-c="puzzleReset">Сброс загадок храма</button></label>
         <label>Деревня <button data-c="village" data-a="ruined">разрушенная</button><button data-c="village" data-a="restored">целая</button><button data-c="village" data-a="smith">с кузницей</button></label>
         <label>Флаг <input class="flag" placeholder="smithFreed или smithFreed=0"> <button data-c="flag">Поставить</button></label>
         <label>Показать <span class="dbg"></span></label>

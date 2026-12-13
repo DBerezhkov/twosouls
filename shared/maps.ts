@@ -5,7 +5,8 @@ import { LOCATIONS, type LocId, type Rect } from './content.ts';
 export type ObjKind =
   | 'trash' | 'material' | 'campfire' | 'sign' | 'house' | 'gate' | 'bed'
   | 'sharedChest' | 'table' | 'plant' | 'fisherman' | 'fishSpot' | 'houseExit' | 'stairs' | 'cage' | 'smith'
-  | 'garden' | 'supplies' | 'crypt' | 'tomb';
+  | 'garden' | 'supplies' | 'crypt' | 'tomb'
+  | 'plate' | 'lever' | 'crystal' | 'boulder' | 'rune' | 'plaque' | 'hellForge';
 
 export interface MapObj {
   id: string;
@@ -34,7 +35,7 @@ export interface ParsedMap {
   building?: Rect; // прямоугольник здания в тайлах (дом в деревне, хижина у озера)
 }
 
-const BLOCK_TILES = new Set(['T', 'R', 'B', '~', 'F', '#', 'X', 'Q', 'I', 'W', 'U', 'Y', 'O', 'H', 'K', 'Z', 'V']);
+const BLOCK_TILES = new Set(['T', 'R', 'B', '~', 'F', '#', 'X', 'Q', 'I', 'W', 'U', 'Y', 'O', 'H', 'K', 'Z', 'V', '^', '%', '&']);
 
 const OBJ_CHARS: Record<string, { kind: ObjKind; blocks: boolean; id?: string; tag?: string; slot?: number; flag?: string }> = {
   t: { kind: 'trash', blocks: false, tag: 'trash' },
@@ -62,6 +63,19 @@ const OBJ_CHARS: Record<string, { kind: ObjKind; blocks: boolean; id?: string; t
   '1': { kind: 'crypt', blocks: true, id: 'crypt1' },
   '2': { kind: 'crypt', blocks: true, id: 'crypt2' },
   '3': { kind: 'crypt', blocks: true, id: 'crypt3' },
+  // храм и катакомбы (версия 0.4)
+  '6': { kind: 'plate', blocks: false, id: 'plateA' },
+  '7': { kind: 'plate', blocks: false, id: 'plateB' },
+  '8': { kind: 'lever', blocks: true, id: 'lever' },
+  '9': { kind: 'crystal', blocks: true, id: 'crystal' },
+  '0': { kind: 'boulder', blocks: true, id: 'boulder' },
+  r: { kind: 'rune', blocks: true, id: 'rune0' },
+  s: { kind: 'rune', blocks: true, id: 'rune1' },
+  y: { kind: 'rune', blocks: true, id: 'rune2' },
+  z: { kind: 'rune', blocks: true, id: 'rune3' },
+  j: { kind: 'plaque', blocks: true, id: 'plaque' },
+  d: { kind: 'stairs', blocks: false, id: 'stairs', tag: 'door' },
+  e: { kind: 'hellForge', blocks: true, id: 'hellForge' },
 };
 
 const cache = new Map<LocId, ParsedMap>();
@@ -101,7 +115,7 @@ export function getMap(id: LocId): ParsedMap {
         }
       }
       if ('EAPox'.includes(ch)) g = ch === 'x' ? floor : (ch === 'E' || ch === 'A' ? ':' : floor);
-      if (ch === 'w') g = floor; // паутина: украшение на полу
+      if (ch === 'w' || ch === '*') g = floor; // паутина, магическая печать: украшение на полу
       if (ch === 'E' || ch === 'x') exits[y][x] = true; else exits[y][x] = false;
       if (ch === 'A') arrival = { x: px, y: py };
       if (ch === 'o') doorPoint = { x: px, y: py };

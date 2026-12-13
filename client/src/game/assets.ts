@@ -37,6 +37,13 @@ export const MONSTER_ART: Record<MonsterKind, MonArt> = {
   skeletonWarrior: from('goblin', 1.2, 0xd8d8e8),
   ghost: from('slime', 1.2, 0xc8e8ff),
   risenKnight: from('goblin', 2.1, 0x7888a8),
+  // версия 0.4
+  stoneGuard: from('goblin', 1.4, 0x9a9488),
+  cryptKnight: from('goblin', 1.25, 0x8a9ab8),
+  imp: from('goblin', 0.8, 0xff7050),
+  fireSpirit: from('slime', 1.2, 0xffa030),
+  demon: from('goblin', 1.5, 0xc03828),
+  forgeGuardian: from('goblin', 2.4, 0x707078),
 };
 
 /** Листы монстров для загрузки (ключ текстуры mon_<лист>). */
@@ -47,4 +54,5 @@ export const MUSIC: Record<string, string> = {
   village: 'music/village.mp3',
   // forest: 'music/forest.mp3', lake: 'music/lake.mp3', cave: 'music/cave.mp3', boss: 'music/boss.mp3',
   // camp: 'music/camp.mp3', darkForest: 'music/darkForest.mp3', cemetery: 'music/cemetery.mp3',
+  // temple: 'music/temple.mp3', catacombs: 'music/catacombs.mp3',
 };

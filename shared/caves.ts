@@ -6,7 +6,9 @@ import type { Rect, SpawnDef } from './content.ts';
 
 export type CaveDeco = 'crystals' | 'stalagmites' | 'torches' | 'supports' | 'carts' | 'water' | 'puddles'
   // области под открытым небом и склепы (версия 0.3)
-  | 'tents' | 'barrels' | 'crates' | 'bonfires' | 'graves' | 'deadTrees' | 'trees' | 'bushes' | 'webs' | 'rocks' | 'fences';
+  | 'tents' | 'barrels' | 'crates' | 'bonfires' | 'graves' | 'deadTrees' | 'trees' | 'bushes' | 'webs' | 'rocks' | 'fences'
+  // катакомбы (версия 0.4)
+  | 'lava' | 'redCrystals' | 'statues' | 'seals';
 
 /** Общее описание области для генератора: этаж пещеры, участок лагеря, лес, кладбище, склеп. */
 export interface AreaGenDef {
@@ -15,7 +17,7 @@ export interface AreaGenDef {
   deco: CaveDeco[];
   mobs: { kind: MonsterKind; count: number }[];
   boss?: MonsterKind;
-  /** Что стоит в последней комнате: v лестница, u ворота лагеря, J клетка, h склад, l надгробие. */
+  /** Что стоит в последней комнате: v лестница, u ворота лагеря, J клетка, h склад, l надгробие, e адская кузница. */
   end?: string;
   /** Особые объекты по одному в разные комнаты (двери склепов 1, 2, 3). */
   extras?: string[];
@@ -85,9 +87,9 @@ function rng(seed: number) {
 interface Room { cx: number; cy: number; rx: number; ry: number }
 
 /** Непроходимые символы генератора (должны совпадать с BLOCK_TILES в maps.ts). */
-const SOLID = new Set(['X', 'R', 'Q', 'I', 'W', 'U', '~', 'Y', 'O', 'H', 'K', 'Z', 'V', 'T', 'B', 'F']);
+const SOLID = new Set(['X', 'R', 'Q', 'I', 'W', 'U', '~', 'Y', 'O', 'H', 'K', 'Z', 'V', 'T', 'B', 'F', '^', '%', '&']);
 /** Объекты, которые генератор ставит в комнаты (должны быть достижимы). */
-const SPECIAL = new Set(['v', 'u', 'J', 'h', 'l', '1', '2', '3']);
+const SPECIAL = new Set(['v', 'u', 'J', 'h', 'l', '1', '2', '3', 'e']);
 
 export interface GeneratedCave { map: string[]; spawns: SpawnDef[] }
 
@@ -163,6 +165,7 @@ function tryGenerate(f: AreaGenDef, seed: number): GeneratedCave | null {
   const decoChar: Record<CaveDeco, string> = {
     crystals: 'Q', stalagmites: 'R', torches: 'I', supports: 'W', carts: 'U', water: '~', puddles: '~',
     tents: 'Y', barrels: 'O', crates: 'H', bonfires: 'K', graves: 'Z', deadTrees: 'V', trees: 'T', bushes: 'B', webs: 'w', rocks: 'R', fences: 'F',
+    lava: '^', redCrystals: '%', statues: '&', seals: '*',
   };
   const floorAround = (x: number, y: number) => {
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (g[y + dy]?.[x + dx] !== '.') return false;
@@ -170,9 +173,9 @@ function tryGenerate(f: AreaGenDef, seed: number): GeneratedCave | null {
   };
   for (const rm of order.slice(1)) {
     for (const d of f.deco) {
-      if (d === 'water') { // озерцо сбоку комнаты
+      if (d === 'water' || d === 'lava') { // озерцо (или лава) сбоку комнаты
         const wx = rm.cx + (rand() < 0.5 ? -1 : 1) * Math.floor(rm.rx / 2), wy = rm.cy - 1;
-        for (let y = wy - 1; y <= wy + 1; y++) for (let x = wx - 2; x <= wx + 2; x++) if (g[y]?.[x] === '.' && rand() < 0.85) g[y][x] = '~';
+        for (let y = wy - 1; y <= wy + 1; y++) for (let x = wx - 2; x <= wx + 2; x++) if (g[y]?.[x] === '.' && rand() < 0.85) g[y][x] = decoChar[d];
         continue;
       }
       const n = d === 'torches' || d === 'puddles' || d === 'tents' || d === 'bonfires' ? (d === 'bonfires' ? 1 : 2)
@@ -189,7 +192,7 @@ function tryGenerate(f: AreaGenDef, seed: number): GeneratedCave | null {
   // лестница вниз, ворота, клетка, склад или надгробие - в последней комнате; двери склепов - в разных комнатах
   const last = order[order.length - 1];
   const special: { x: number; y: number; ch: string }[] = [];
-  const atTop = (ch: string) => ch === 'J' || ch === 'h' || ch === 'l';
+  const atTop = (ch: string) => ch === 'J' || ch === 'h' || ch === 'l' || ch === 'e';
   if (f.end) special.push(atTop(f.end) ? { x: last.cx, y: last.cy - last.ry + 1, ch: f.end } : { x: last.cx + (boss ? 6 : 0), y: last.cy - (boss ? 3 : 0), ch: f.end });
   const extras = f.extras ?? [];
   if (extras.length) {

@@ -104,6 +104,7 @@ function stepHints(w: WorldPub) {
   lastStep = key;
   const map: Record<string, string> = {
     'prologue:1': 'interact', 'prologue:4': 'repair', 'prologue:5': 'chest', 'prologue:6': 'sleep', 'forest:0': 'travel', 'forest:2': 'cook',
+    'temple:1': 'temple', 'catacombs:0': 'catacombs',
   };
   if (map[key]) hud?.hint(map[key]);
   if (first && key === 'prologue:0') {

@@ -18,7 +18,7 @@ async function main() {
     objState: { house: 'repaired' }, sharedChest: {}, savedAt: 1, players: [],
   };
   const mg = migrateSave(structuredClone(old), 1);
-  check(mg.version === 3 && mg.quest?.id === 'camp' && mg.flags.unlock_camp && mg.flags.camp_1 && !!mg.garden, 'кузнец спасён - открыт лагерь и задание');
+  check(mg.version! >= 3 && mg.quest?.id === 'camp' && mg.flags.unlock_camp && mg.flags.camp_1 && !!mg.garden, 'кузнец спасён - открыт лагерь и задание');
   check(JSON.stringify(migrateSave(structuredClone(mg), 1)) === JSON.stringify(mg), 'повторная миграция ничего не меняет');
 
   await startServer({ DEV_MODE: '1' });
@@ -229,7 +229,7 @@ async function main() {
   dev(A, 'save');
   await sleep(300);
   const file = JSON.parse(fs.readFileSync(path.join(dataDir, 'worlds', `${cr.id}.json`), 'utf8'));
-  check(file.save.version === 3 && file.save.garden[beds[1].id]?.crop === 'onion', 'огород в сохранении версии 3');
+  check(file.save.version >= 3 && file.save.garden[beds[1].id]?.crop === 'onion', 'огород в сохранении версии 3');
   A.s.close(); B.s.close();
 }
 

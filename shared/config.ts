@@ -139,7 +139,8 @@ export type MonsterKind =
   | 'goblinArcher' | 'goblinGuard' | 'goblinElite' | 'goblinKing'
   | 'goblinWarrior' | 'campArcher' | 'campGuard'
   | 'wolf' | 'direWolf' | 'spider' | 'spiderling' | 'spiderQueen'
-  | 'skeleton' | 'skeletonWarrior' | 'ghost' | 'risenKnight';
+  | 'skeleton' | 'skeletonWarrior' | 'ghost' | 'risenKnight'
+  | 'stoneGuard' | 'cryptKnight' | 'imp' | 'fireSpirit' | 'demon' | 'forgeGuardian';
 
 /** Механики босса. Все опасные удары объявляются заранее (windup), область рисуется у обоих игроков. */
 export interface BossDef {
@@ -261,6 +262,28 @@ export const MONSTERS: Record<MonsterKind, MonsterDef> = {
                         aoe: { every: 12000, windup: 1800, radius: 140, mult: 1.6 },
                         summon: { every: 20000, kind: 'skeleton', count: 2, max: 3 },
                         enrage: { at: 0.3, speed: 1.3, cd: 0.7 } } },
+
+  // ---- храм (16-18) и катакомбы (18-20) ----
+  stoneGuard:  { name: 'Каменный страж', level: 17, hp: 1100, atk: 60, def: 40, speed: 55, xp: 280, meat: 0,
+                aggressive: true, aggroRange: 170, attackRange: 46, attackCd: 1700, leash: 380, radius: 20,
+                resist: { melee: 0.5 } },
+  cryptKnight: { name: 'Рыцарь-мертвец', level: 18, hp: 1000, atk: 70, def: 34, speed: 80, xp: 300, meat: 0,
+                aggressive: true, aggroRange: 190, attackRange: 44, attackCd: 1400, leash: 420, radius: 17,
+                resist: { fire: 0.6 } },
+  imp:         { name: 'Бесёнок', level: 18, hp: 500, atk: 60, def: 16, speed: 125, xp: 220, meat: 0,
+                aggressive: true, aggroRange: 210, attackRange: 34, attackCd: 1100, leash: 460, radius: 13, pack: true },
+  fireSpirit:  { name: 'Огненный дух', level: 19, hp: 700, atk: 72, def: 18, speed: 85, xp: 320, meat: 0,
+                aggressive: true, aggroRange: 230, attackRange: 200, attackCd: 2000, leash: 420, radius: 15, ranged: true,
+                resist: { fire: 0.3 } },
+  demon:       { name: 'Демон', level: 20, hp: 1400, atk: 84, def: 36, speed: 90, xp: 420, meat: 0,
+                aggressive: true, aggroRange: 200, attackRange: 46, attackCd: 1400, leash: 440, radius: 20 },
+  forgeGuardian: { name: 'Страж адской кузницы', level: 21, hp: 15000, atk: 90, def: 40, speed: 75, xp: 4000, meat: 0,
+                aggressive: true, aggroRange: 280, attackRange: 56, attackCd: 1700, leash: 900, radius: 30,
+                boss: { flag: 'boss_forgeGuardian', trophy: 'forgeHammer',
+                        slam: { every: 7000, windup: 1400, radius: 80, mult: 2.2 },
+                        aoe: { every: 11000, windup: 1800, radius: 150, mult: 1.6 },
+                        summon: { every: 18000, kind: 'fireSpirit', count: 2, max: 3 },
+                        enrage: { at: 0.3, speed: 1.3, cd: 0.7 } } },
 };
 
 /** Памятные трофеи: появляются в доме, характеристик не дают. */
@@ -270,6 +293,7 @@ export const TROPHIES: Record<string, { name: string; icon: string }> = {
   goblinCrown: { name: 'Корона Короля гоблинов', icon: '👑' },
   queenFang:   { name: 'Жвало Королевы пауков', icon: '🕷️' },
   knightHelm:  { name: 'Шлем Восставшего рыцаря', icon: '🪖' },
+  forgeHammer: { name: 'Молот стража адской кузницы', icon: '🔨' },
 };
 
 export const RECONNECT_GRACE_MS = 60_000;

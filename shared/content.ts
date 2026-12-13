@@ -2,9 +2,10 @@
 import type { MonsterKind } from './config.ts';
 import { CAVE_FLOORS, caveFlag, generateArea, generateCave } from './caves.ts';
 import { campFlag, REGIONS, type RegionId } from './regions.ts';
+import { TEMPLE_MAPS, TEMPLE_ROOMS, type TempleId } from './temple.ts';
 
 export type CaveFloorId = `cave${2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10}`;
-export type LocId = 'edge' | 'village' | 'house' | 'forest' | 'lake' | 'cave' | CaveFloorId | RegionId;
+export type LocId = 'edge' | 'village' | 'house' | 'forest' | 'lake' | 'cave' | CaveFloorId | RegionId | TempleId;
 
 /*
  Легенда карт:
@@ -22,6 +23,9 @@ export type LocId = 'edge' | 'village' | 'house' | 'forest' | 'lake' | 'cave' | 
   Пещера (временная графика): Q кристалл  I факел  W деревянная опора  U вагонетка (все непроходимы)
   Лагерь, лес, кладбище: Y палатка  O бочка  H ящики  K костёр гоблинов  Z могила  V мёртвое дерево (непроходимы)
            w паутина (проходима, украшение)
+  Храм и катакомбы: 6 7 нажимные плиты  8 рычаг  9 кристалл  0 тяжёлый камень  r s y z руны  j табличка
+           d дверь в следующий зал  e адская кузница   ^ лава  % красный кристалл  & статуя (непроходимы)
+           * магическая печать (проходима, украшение)
 */
 
 export interface Rect { x: number; y: number; w: number; h: number }
@@ -285,6 +289,16 @@ for (const r of REGIONS) {
   };
 }
 
+// Залы храма версии 0.4: карты нарисованы вручную (shared/temple.ts), враги - каменные стражи.
+for (const [i, r] of TEMPLE_ROOMS.entries()) {
+  LOCATIONS[r.id] = {
+    id: r.id, name: r.name, indoor: false, respawn: 'daily', map: TEMPLE_MAPS[r.id], music: 'temple', lvl: ['16', '16-17', '17', '17-18'][i],
+    unlockFlag: `temple_${i + 1}`, theme: { floor: 0x8a8070, wall: 0x3a342c, accent: 0xffe0a0 },
+    // стражи в середине зала, подальше от плит и рычага: держащий рычаг не может отбиваться
+    spawns: [{ kind: 'stoneGuard', count: i === 3 ? 1 : 2, zone: { x: 11, y: 10, w: 10, h: 4 } }],
+  };
+}
+
 /** Точки на карте мира. Новые места добавляются сюда. */
 // Карта мира - картинки Димы (assets/world/*.jpg), показываем ту, где видны все открытые места.
 export const WORLD_MAP_IMAGES: { img: string; flag?: string }[] = [
@@ -304,6 +318,8 @@ export const WORLD_MAP: MapNode[] = [
   { id: 'camp', name: 'Лагерь гоблинов', x: 82, y: 30, loc: 'camp', unlockFlag: 'unlock_camp', lvl: '10-12', label: true },
   { id: 'darkForest', name: 'Тёмный лес', x: 13, y: 24, loc: 'darkForest', unlockFlag: 'unlock_darkForest', lvl: '12-14', label: true },
   { id: 'cemetery', name: 'Старое кладбище', x: 64, y: 80, loc: 'cemetery', unlockFlag: 'unlock_cemetery', lvl: '14-16', label: true },
+  { id: 'temple', name: 'Заброшенный храм', x: 86, y: 70, loc: 'temple', unlockFlag: 'unlock_temple', lvl: '16-18', label: true },
+  { id: 'catacombs', name: 'Катакомбы', x: 30, y: 84, loc: 'catacombs', unlockFlag: 'unlock_catacombs', lvl: '18-20', label: true },
 ];
 
 // ---------- Задания ----------
@@ -423,10 +439,63 @@ export const QUESTS: QuestDef[] = [
       { type: 'flag', flag: 'boss_risenKnight', text: 'Откройте склеп рыцаря и победите Восставшего рыцаря' },
     ],
     rewardXp: 2000,
-    onComplete: { setFlags: ['templeKey'],
-      message: 'Ключ от древнего храма у вас! Дорога к храму откроется в следующей главе.' },
+    onComplete: { setFlags: ['templeKey', 'unlock_temple', 'temple_1'], next: 'temple',
+      message: 'Ключ от древнего храма у вас! На карте мира появился Заброшенный храм.' },
+  },
+  {
+    id: 'temple',
+    title: 'Миссия 7. Заброшенный храм',
+    intro: 'Ключ повернулся в замке, и тяжёлые двери храма разошлись. Внутри тихо: здесь не столько враги, сколько древние механизмы. ' +
+      'Говорят, их строили для двоих.',
+    steps: [
+      { type: 'visit', loc: 'temple', text: 'Войдите в храм' },
+      { type: 'flag', flag: 'temple_2', text: 'Встаньте вдвоём на две плиты одновременно' },
+      { type: 'flag', flag: 'temple_3', text: 'Один держит рычаг, другой проходит за решётку и поднимает её с той стороны' },
+      { type: 'flag', flag: 'temple_4', text: 'Рыцарь сдвигает камень, волшебник пробуждает кристалл' },
+      { type: 'flag', flag: 'cata_1', text: 'Сравните половинки подсказки на табличке и нажмите руны по порядку' },
+    ],
+    rewardXp: 3000,
+    onComplete: { setFlags: ['unlock_catacombs'], next: 'catacombs',
+      message: 'За зеркальным залом лестница уходит глубоко вниз: открыт вход в Катакомбы.' },
+  },
+  {
+    id: 'catacombs',
+    title: 'Миссия 8. Адская кузница',
+    intro: 'Кузнец рассказывал сказку про адский огонь под землёй. Похоже, это не сказка: из глубины катакомб тянет жаром.',
+    steps: [
+      { type: 'visit', loc: 'catacombs', text: 'Спуститесь в катакомбы' },
+      { type: 'flag', flag: 'cata_5', text: 'Пробейтесь через пять секций к сердцу катакомб' },
+      { type: 'flag', flag: 'boss_forgeGuardian', text: 'Победите Стража адской кузницы' },
+      { type: 'flag', flag: 'hellForgeLit', text: 'Разожгите древнюю адскую кузницу' },
+      { type: 'interact', target: 'smith', text: 'Расскажите кузнецу о находке' },
+    ],
+    rewardXp: 5000,
+    onComplete: { setFlags: ['hellForge'],
+      message: 'Кузнец знает тайну адского огня: снаряжение можно улучшить до адской ступени! Дорога к цитадели откроется в версии 1.0.' },
   },
 ];
+
+export const TEMPLE_LINES = {
+  plates: 'Две плиты в нишах. Похоже, их нужно нажать одновременно.',
+  platesSolved: 'Плиты щёлкнули разом: дверь зала открылась!',
+  lever: 'Рычаг тугой: пока держите, решётка поднята. Отойдёте - опустится.',
+  leverOther: 'Рычаг с этой стороны поднял решётку навсегда.',
+  grateClosed: 'Решётка опущена. Кто-то должен держать рычаг.',
+  doorClosed: 'Дверь заперта древним механизмом.',
+  boulderHeavy: 'Камень слишком тяжёлый. Сдвинуть его под силу только рыцарю.',
+  boulderMoved: 'Камень сдвинут: луч кристалла свободен.',
+  crystalBlocked: 'Кристалл молчит: свет загораживает тяжёлый камень.',
+  crystalMagic: 'Кристалл откликается только на магию волшебника.',
+  crystalSolved: 'Кристалл вспыхнул, и дверь зала поднялась!',
+  runesWrong: 'Руны погасли, а знаки в зеркале сменились. Посмотрите в зеркало заново.',
+  runesSolved: 'Три руны засияли, зеркало отъехало в сторону: за ним спуск в катакомбы!',
+};
+
+export const HELL_FORGE_LINES = {
+  locked: 'Страж кузницы не подпустит к горну',
+  lit: ['Вы раздуваете угли, и древний горн вспыхивает белым пламенем.', 'Кузнец должен об этом узнать.'],
+  done: 'Адское пламя горит ровно. Здесь больше нечего делать.',
+};
 
 export const CAMP_LINES = {
   supplies: ['Среди ящиков с награбленным - садовые грабли, лопата, лейка и мешочки с семенами.', 'Морковь, лук, капуста. Пора домой, к огороду!'],
@@ -452,6 +521,7 @@ export const SMITH_LINES = {
     'Приносите снаряжение: металл у меня добрый, сделаю вдвое крепче.',
   ],
   idle: ['Заходите, подправлю снаряжение.', 'Гоблины говорили про старую кузницу глубоко под землёй. Адский огонь... Сказки, наверное.'],
+  hell: ['Адская кузница? Белое пламя? Значит, не сказки!', 'Я помню рецепт деда. Теперь я выкую вам снаряжение, какого не было ни у кого.'],
 };
 
 export const FISHERMAN_LINES = {

@@ -1,0 +1,113 @@
+// Заброшенный храм (версия 0.4): четыре зала с совместными загадками. Карты нарисованы вручную
+// (генератор: tmp/plans и tools не нужны, правьте строки прямо здесь), графика временная.
+// Легенда как в content.ts; загадки: 6 7 плиты, 8 рычаг, 9 кристалл, 0 камень, r s y z руны, j табличка, d дверь.
+
+export type TempleId = 'temple' | 'temple2' | 'temple3' | 'temple4';
+
+export const TEMPLE_ROOMS: { id: TempleId; name: string; puzzle: string }[] = [
+  { id: 'temple', name: 'Заброшенный храм. Зал двух плит', puzzle: 'Две плиты' },
+  { id: 'temple2', name: 'Заброшенный храм. Зал решётки', puzzle: 'Рычаг и решётка' },
+  { id: 'temple3', name: 'Заброшенный храм. Зал кристалла', puzzle: 'Кристалл' },
+  { id: 'temple4', name: 'Заброшенный храм. Зеркальный зал', puzzle: 'Зеркальные руны' },
+];
+
+/** Руны зеркального зала: id объекта rune0..rune3. */
+export const RUNES = [
+  { name: 'Солнце', icon: '☀' },
+  { name: 'Луна', icon: '☾' },
+  { name: 'Звезда', icon: '★' },
+  { name: 'Волна', icon: '≈' },
+];
+/** Сколько рун нажать по порядку. */
+export const RUNE_SEQ_LEN = 3;
+
+export const TEMPLE_MAPS: Record<string, string[]> = {
+  temple: [
+    'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX',
+    'XXXXXXXXXXXXXX.d..XXXXXXXXXXXXXX',
+    'XXXXXXXXXXXXXX....XXXXXXXXXXXXXX',
+    'XXX..........................XXX',
+    'XXX..........................XXX',
+    'XXX.....&..............&.....XXX',
+    'XXX..........................XXX',
+    'X..............................X',
+    'X..............**..............X',
+    'X.6..........................7.X',
+    'X..............................X',
+    'X..............................X',
+    'XXX.....&..............&.....XXX',
+    'XXX..........................XXX',
+    'XXX..........................XXX',
+    'XXXXXXXXXXXXXX....XXXXXXXXXXXXXX',
+    'XXXXXXXXXXXXXX.A..XXXXXXXXXXXXXX',
+    'XXXXXXXXXXXXXX....XXXXXXXXXXXXXX',
+    'XXXXXXXXXXXXXXEEEEXXXXXXXXXXXXXX',
+    'XXXXXXXXXXXXXXEEEEXXXXXXXXXXXXXX',
+  ],
+  temple2: [
+    'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX',
+    'XXXXXXXXXXXXXXXXXXXXX.d.XXXXXXXX',
+    'XXXXXXXXXXXXXXXXXXXXX...XXXXXXXX',
+    'XXXXXXXXXXXXXXXXXXXXX.*.XXXXXXXX',
+    'XXXXXXXXXXXXXXXXXXXXX...XXXXXXXX',
+    'XXX..........................XXX',
+    'XXX..8.......................XXX',
+    'XXX..........................XXX',
+    'XXX.......&.......&..........XXX',
+    'XXX..........................XXX',
+    'XXX..........................XXX',
+    'XXX..........................XXX',
+    'XXX.......&.......&..........XXX',
+    'XXX..........................XXX',
+    'XXX..........................XXX',
+    'XXXXXXXXXXXXXX....XXXXXXXXXXXXXX',
+    'XXXXXXXXXXXXXX.A..XXXXXXXXXXXXXX',
+    'XXXXXXXXXXXXXX....XXXXXXXXXXXXXX',
+    'XXXXXXXXXXXXXXEEEEXXXXXXXXXXXXXX',
+    'XXXXXXXXXXXXXXEEEEXXXXXXXXXXXXXX',
+  ],
+  temple3: [
+    'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX',
+    'XXXXXXXXXXXXXX.d..XXXXXXXXXXXXXX',
+    'XXXXXXXXXXXXXX....XXXXXXXXXXXXXX',
+    'XXX..........................XXX',
+    'XXX.&......................&.XXX',
+    'XXX.....*9*..................XXX',
+    'XXX..........................XXX',
+    'XXX..........................XXX',
+    'XXX......0...................XXX',
+    'XXX..........................XXX',
+    'XXX..........................XXX',
+    'XXX..........................XXX',
+    'XXX..........................XXX',
+    'XXX.&...............8......&.XXX',
+    'XXX..........................XXX',
+    'XXXXXXXXXXXXXX....XXXXXXXXXXXXXX',
+    'XXXXXXXXXXXXXX.A..XXXXXXXXXXXXXX',
+    'XXXXXXXXXXXXXX....XXXXXXXXXXXXXX',
+    'XXXXXXXXXXXXXXEEEEXXXXXXXXXXXXXX',
+    'XXXXXXXXXXXXXXEEEEXXXXXXXXXXXXXX',
+  ],
+  temple4: [
+    'XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX',
+    'XXXXXXXXXXXXXX.d..XXXXXXXXXXXXXX',
+    'XXXXXXXXXXXXXX....XXXXXXXXXXXXXX',
+    'XXX..........................XXX',
+    'XXX..........................XXX',
+    'XXX........s........y........XXX',
+    'XXX..........................XXX',
+    'XXX...r..................z...XXX',
+    'XXX..........................XXX',
+    'XXX..........................XXX',
+    'XXX............j.............XXX',
+    'XXX..........................XXX',
+    'XXX..........................XXX',
+    'XXX.&......................&.XXX',
+    'XXX..........................XXX',
+    'XXXXXXXXXXXXXX....XXXXXXXXXXXXXX',
+    'XXXXXXXXXXXXXX.A..XXXXXXXXXXXXXX',
+    'XXXXXXXXXXXXXX....XXXXXXXXXXXXXX',
+    'XXXXXXXXXXXXXXEEEEXXXXXXXXXXXXXX',
+    'XXXXXXXXXXXXXXEEEEXXXXXXXXXXXXXX',
+  ],
+};

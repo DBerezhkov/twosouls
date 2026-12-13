@@ -32,7 +32,7 @@ export interface WorldStats {
 }
 
 /** Текущая версия формата сохранения. Старые сохранения поднимаются migrateSave (server/src/migrate.ts). */
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 /** Грядка огорода: что растёт, сколько стадий набрано, полита ли сегодня. Пустая грядка в garden отсутствует. */
 export interface GardenBed { crop: CropId; stage: number; watered: boolean }
@@ -167,7 +167,9 @@ export type Fx =
   | { type: 'reviveCancel'; slot: number }
   | { type: 'slowed'; slot: number; ms: number }
   | { type: 'shield'; target: string; on: boolean }
-  | { type: 'garden'; id: string; what: 'plant' | 'water' | 'harvest'; text?: string };
+  | { type: 'garden'; id: string; what: 'plant' | 'water' | 'harvest'; text?: string }
+  /** Загадка храма: сработал механизм (id объекта) или загадка сброшена. */
+  | { type: 'puzzle'; id: string; what: 'ok' | 'solved' | 'reset' };
 
 /** id цели в эффектах: 'p0' / 'p1' для игроков, иначе id монстра. */
 export const pid = (slot: number) => `p${slot}`;

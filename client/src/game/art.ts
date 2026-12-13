@@ -29,7 +29,10 @@ export type ObjArt =
   | 'sharedChest' | 'table' | 'plant' | 'houseBroken' | 'houseFixed' | 'hut'
   | 'fenceH' | 'fenceV' | 'fenceHBroken' | 'fenceVBroken'
   | 'stalagmite' | 'crystal' | 'torch' | 'support' | 'cart' | 'stairs' | 'cage' | 'cageOpen'
-  | 'tent' | 'barrel' | 'crate' | 'bonfire' | 'grave' | 'deadTree' | 'web' | 'campGate' | 'supplies' | 'cryptDoor' | 'tomb';
+  | 'tent' | 'barrel' | 'crate' | 'bonfire' | 'grave' | 'deadTree' | 'web' | 'campGate' | 'supplies' | 'cryptDoor' | 'tomb'
+  // храм и катакомбы (версия 0.4)
+  | 'plate' | 'plateOn' | 'lever' | 'leverOn' | 'orb' | 'orbLit' | 'boulder' | 'runeStone' | 'runeStoneLit' | 'mirror'
+  | 'templeDoor' | 'templeDoorOpen' | 'hellForge' | 'hellForgeLit' | 'lava' | 'redCrystal' | 'statue' | 'seal';
 
 /** Размер текстуры и точка привязки (низ по центру = основание объекта). */
 export const OBJ_SIZE: Record<ObjArt, [number, number]> = {
@@ -42,6 +45,9 @@ export const OBJ_SIZE: Record<ObjArt, [number, number]> = {
   cage: [72, 76], cageOpen: [72, 76],
   tent: [56, 46], barrel: [22, 28], crate: [30, 28], bonfire: [36, 30], grave: [24, 32], deadTree: [50, 70], web: [32, 32],
   campGate: [64, 60], supplies: [54, 40], cryptDoor: [70, 72], tomb: [44, 34],
+  plate: [30, 30], plateOn: [30, 30], lever: [26, 36], leverOn: [26, 36], orb: [34, 52], orbLit: [34, 52], boulder: [40, 36],
+  runeStone: [30, 44], runeStoneLit: [30, 44], mirror: [40, 56], templeDoor: [64, 64], templeDoorOpen: [64, 64],
+  hellForge: [80, 66], hellForgeLit: [80, 66], lava: [32, 32], redCrystal: [30, 40], statue: [30, 58], seal: [32, 32],
 };
 
 export function drawObject(p: Painter, art: ObjArt) {
@@ -193,6 +199,86 @@ export function drawObject(p: Painter, art: ObjArt) {
       p.rect(cx - 20, by - 22, 40, 20, 0x7a7a82);
       p.rect(cx - 22, by - 26, 44, 6, 0x9a9aa2);
       p.rect(cx - 12, by - 18, 24, 2, 0x4a4a52); p.rect(cx - 10, by - 13, 20, 2, 0x4a4a52);
+      break;
+    case 'plate':
+    case 'plateOn': {
+      const on = art === 'plateOn';
+      p.rect(cx - 13, by - 28, 26, 26, 0x5a5448); p.rect(cx - 11, by - (on ? 25 : 27), 22, 22, on ? 0xe8c860 : 0x9a9080);
+      p.rect(cx - 4, by - (on ? 17 : 19), 8, 6, on ? 0xfff0a0 : 0x6a6458);
+      break;
+    }
+    case 'lever':
+    case 'leverOn': {
+      const on = art === 'leverOn';
+      p.rect(cx - 9, by - 10, 18, 9, 0x5a5a60);
+      p.line(cx, by - 8, on ? cx + 10 : cx - 10, by - 32, 3, 0x7a5a30);
+      p.circle(on ? cx + 10 : cx - 10, by - 32, 4, on ? 0xe8c860 : 0xb03030);
+      break;
+    }
+    case 'orb':
+    case 'orbLit': {
+      const lit = art === 'orbLit';
+      p.rect(cx - 9, by - 18, 18, 16, 0x7a7468); p.rect(cx - 12, by - 6, 24, 5, 0x8a8478);
+      if (lit) p.circle(cx, by - 32, 15, 0x9ad8ff, 0.3);
+      p.poly([cx, by - 46, cx + 9, by - 30, cx, by - 18, cx - 9, by - 30], lit ? 0xb8ecff : 0x50607a);
+      p.poly([cx, by - 46, cx + 3, by - 30, cx, by - 18], lit ? 0xffffff : 0x6a7a94, 0.6);
+      break;
+    }
+    case 'boulder':
+      p.ellipse(cx, by - 3, 38, 9, 0x000000, 0.3);
+      p.circle(cx, by - 16, 16, 0x7a746a); p.circle(cx - 5, by - 20, 7, 0x8e887c);
+      p.line(cx + 4, by - 26, cx + 9, by - 14, 1.5, 0x4a463e);
+      break;
+    case 'runeStone':
+    case 'runeStoneLit': {
+      const lit = art === 'runeStoneLit';
+      p.ellipse(cx, by - 3, 28, 7, 0x000000, 0.3);
+      p.rect(cx - 12, by - 40, 24, 38, 0x6e6a64); p.rect(cx - 12, by - 40, 24, 3, 0x8a867e);
+      if (lit) p.rect(cx - 9, by - 34, 18, 22, 0xffe080, 0.35);
+      break;
+    }
+    case 'mirror':
+      p.rect(cx - 2, by - 8, 4, 8, 0x6a6458); p.rect(cx - 14, by - 6, 28, 5, 0x7a7468);
+      p.ellipse(cx, by - 30, 34, 44, 0xb8a060); p.ellipse(cx, by - 30, 28, 38, 0x9ab8d8);
+      p.line(cx - 6, by - 42, cx + 4, by - 22, 2, 0xe8f4ff, 0.6);
+      break;
+    case 'templeDoor':
+    case 'templeDoorOpen': {
+      const open = art === 'templeDoorOpen';
+      p.rect(cx - 30, by - 62, 60, 60, 0x6a6458); p.rect(cx - 30, by - 62, 60, 6, 0x8a8478);
+      p.rect(cx - 20, by - 50, 40, 48, open ? 0x16120e : 0x8a6a40);
+      if (!open) { p.line(cx, by - 50, cx, by - 2, 2, 0x5a4220); p.circle(cx - 5, by - 26, 2, 0xc0a060); p.circle(cx + 5, by - 26, 2, 0xc0a060); }
+      p.circle(cx, by - 57, 3, open ? 0xffe080 : 0x4a463e);
+      break;
+    }
+    case 'hellForge':
+    case 'hellForgeLit': {
+      const lit = art === 'hellForgeLit';
+      p.ellipse(cx, by - 3, 76, 12, 0x000000, 0.35);
+      p.rect(cx - 34, by - 40, 68, 38, 0x3a2a26); p.rect(cx - 36, by - 44, 72, 6, 0x5a3e36);
+      p.rect(cx - 16, by - 32, 32, 20, lit ? 0xffffff : 0x1a0e0a);
+      if (lit) { p.rect(cx - 13, by - 30, 26, 16, 0xffe8c0); p.circle(cx, by - 52, 12, 0xffffff, 0.35); }
+      p.rect(cx - 26, by - 64, 12, 22, 0x4a3430);
+      break;
+    }
+    case 'lava':
+      p.rect(0, 0, w, h, 0xc03810); p.circle(cx - 6, 10, 6, 0xff8020); p.circle(cx + 7, 22, 5, 0xffb030); p.circle(cx + 4, 8, 2, 0xffe060);
+      break;
+    case 'redCrystal':
+      p.ellipse(cx, by - 3, 26, 7, 0x000000, 0.3);
+      p.poly([cx - 8, by - 2, cx - 4, by - 30, cx + 1, by - 2], 0xc02030);
+      p.poly([cx - 1, by - 2, cx + 5, by - 38, cx + 10, by - 2], 0xff4050);
+      p.poly([cx + 3, by - 6, cx + 5, by - 34, cx + 6, by - 6], 0xffa0a8, 0.6);
+      break;
+    case 'statue':
+      p.ellipse(cx, by - 3, 28, 7, 0x000000, 0.3);
+      p.rect(cx - 12, by - 12, 24, 10, 0x7a746a);
+      p.rect(cx - 7, by - 40, 14, 28, 0x8e887c); p.circle(cx, by - 46, 7, 0x8e887c);
+      p.line(cx + 7, by - 36, cx + 11, by - 50, 3, 0x6e685e); // меч, отбитая рука
+      break;
+    case 'seal':
+      p.ellipse(cx, cx, 28, 28, 0xff5030, 0.18); p.ellipse(cx, cx, 18, 18, 0xff5030, 0.12);
+      p.line(cx - 10, cx, cx + 10, cx, 1, 0xff8060, 0.5); p.line(cx, cx - 10, cx, cx + 10, 1, 0xff8060, 0.5);
       break;
     case 'sign':
       p.rect(cx - 2, by - 30, 4, 30, 0x6b4423);

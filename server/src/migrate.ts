@@ -32,7 +32,16 @@ export function migrateSave(save: WorldSave, createdAt: number): WorldSave {
     }
     v = 3;
   }
-  // сюда добавляются следующие ступени: if (v < 4) { ...; v = 4; }
+  if (v < 4) {
+    // v4: храм и катакомбы; кто прошёл кладбище, получает задание храма
+    if (save.questsDone.includes('cemetery')) {
+      save.flags.unlock_temple = true;
+      save.flags.temple_1 = true;
+      if (!save.quest && !save.questsDone.includes('temple')) save.quest = { id: 'temple', step: 0, counter: 0 };
+    }
+    v = 4;
+  }
+  // сюда добавляются следующие ступени: if (v < 5) { ...; v = 5; }
   save.version = Math.max(v, SAVE_VERSION);
   return save;
 }

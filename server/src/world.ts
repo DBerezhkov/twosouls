@@ -7,7 +7,10 @@ import {
   type CropId, type ItemId, type MonsterDef, type MonsterKind, type SlotId,
 } from '../../shared/config.ts';
 import { chainOf } from '../../shared/regions.ts';
-import { CAMP_LINES, CRYPT_LINES, FISHERMAN_LINES, LOCATIONS, QUESTS, SMITH_LINES, type LocId, type StepDef } from '../../shared/content.ts';
+import {
+  CAMP_LINES, CRYPT_LINES, FISHERMAN_LINES, HELL_FORGE_LINES, LOCATIONS, QUESTS, SMITH_LINES, TEMPLE_LINES, type LocId, type StepDef,
+} from '../../shared/content.ts';
+import { RUNES, RUNE_SEQ_LEN } from '../../shared/temple.ts';
 import { approachPoint, circleBlocked, reachOf, findPath, getMap, isExitPx, lineClear, moveWithCollision, type ParsedMap } from '../../shared/maps.ts';
 import type {
   Fx, MePriv, MonsterPub, PlayerPub, PlayerSave, Pose, Snapshot, WorldFile, WorldPub, WorldSave, WorldStats,
@@ -35,6 +38,8 @@ interface PState extends PlayerSave {
   revived: number;
   /** Замедление паутиной: до когда и во сколько раз. Скорость считает клиент, сервер лишь сообщает. */
   slowUntil: number; slowMult: number;
+  /** Держит рычаг храма (id зала) с места holdAt: отошёл - отпустил. */
+  holding: string | null; holdAt: { x: number; y: number } | null;
 }
 
 interface Mon {
@@ -61,6 +66,10 @@ const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax -
 const WORLD_LOCS: LocId[] = (Object.keys(LOCATIONS) as LocId[]).filter(l => l !== 'edge' && l !== 'house');
 /** Режим разработчика: только при DEV_MODE=1 у сервера, обычным игрокам недоступен. */
 export const DEV_MODE = process.env.DEV_MODE === '1';
+/** Плиты первого зала храма. */
+const PLATES = getMap('temple').objects.filter(o => o.kind === 'plate');
+/** objState для клиентов: без ответа загадки рун. */
+const pubObjState = (os: Record<string, string>) => { const { runeSeq: _hidden, ...rest } = os; return rest; };
 const emptyStats = (startedAt: number): WorldStats => ({ startedAt, kills: 0, fish: 0, veggies: 0, bosses: 0, rescued: 0, cooked: 0 });
 
 export class WorldRuntime {
@@ -111,7 +120,7 @@ export class WorldRuntime {
       p = {
         ...saved, loc: 'village', x: 0, y: 0, dir: 0, moving: false, pose: 'idle', socket, disconnectedAt: 0,
         lastPosAt: Date.now(), attackTarget: null, cds: {}, sleepReady: false, fishing: null, downedAt: 0,
-        anchor: null, reviving: null, revived: 0, slowUntil: 0, slowMult: 1,
+        anchor: null, reviving: null, revived: 0, slowUntil: 0, slowMult: 1, holding: null, holdAt: null,
       };
       p.hp = Math.min(Math.max(1, p.hp), this.stats(p).maxHp);
       this.placeAtHome(p);
@@ -138,6 +147,7 @@ export class WorldRuntime {
     p.attackTarget = null;
     p.sleepReady = false;
     this.cancelRevive(p);
+    this.releaseLever(p); // отключился - загадка с рычагом сбрасывается
     this.broadcastPresence();
     this.checkSleep();
   }
@@ -244,7 +254,7 @@ export class WorldRuntime {
     for (const loc of WORLD_LOCS) monstersLeft[loc] = this.aggressiveAlive(loc);
     return {
       day: this.w.day, flags: this.w.flags, quest: this.w.quest, questTotal, questsDone: this.w.questsDone,
-      objState: this.w.objState, monstersLeft, stats: this.journal, trophies: this.w.trophies!, garden: this.w.garden!,
+      objState: { ...pubObjState(this.w.objState), ...(this.leverHeld() ? { leverHeld: '1' } : {}) }, monstersLeft, stats: this.journal, trophies: this.w.trophies!, garden: this.w.garden!,
       dev: DEV_MODE || undefined,
     };
   }
@@ -306,6 +316,7 @@ export class WorldRuntime {
       return;
     }
     p.x = d.x; p.y = d.y; p.lastPosAt = now;
+    if (p.holding && p.holdAt && dist(p.holdAt.x, p.holdAt.y, d.x, d.y) > 24) this.releaseLever(p);
     // сидит или рыбачит: последняя догоняющая позиция после подхода позу не сбрасывает, уход с места - сбрасывает
     if ((p.pose === 'sit' || p.pose === 'fish') && p.anchor) {
       if (dist(p.anchor.x, p.anchor.y, d.x, d.y) > 24) { p.pose = 'idle'; p.fishing = null; p.anchor = null; }
@@ -420,8 +431,11 @@ export class WorldRuntime {
       case 'stairs': { // лестница вниз в пещере или ворота в следующий участок лагеря
         const ch = chainOf(p.loc);
         if (!ch?.next || !ch.nextFlag) return;
-        if (!this.w.flags[ch.nextFlag]) {
+        // решётка зала рычага поднята, пока напарник держит рычаг
+        const held = p.loc === 'temple2' && [...this.players.values()].some(q => q !== p && q.holding === 'temple2' && q.loc === 'temple2' && q.socket);
+        if (!this.w.flags[ch.nextFlag] && !held) {
           if (LOCATIONS[p.loc].spawns.some(s => MONSTERS[s.kind].boss)) return this.toast(p, 'Путь вниз стережёт хозяин этажа');
+          if (ch.chain === 'temple') return this.toast(p, p.loc === 'temple2' ? TEMPLE_LINES.grateClosed : TEMPLE_LINES.doorClosed);
           return this.toast(p, ch.chain === 'camp' ? 'Ворота заперты: сначала разгоните охрану участка' : 'Сначала очистите этаж от врагов');
         }
         const next = ch.next as LocId;
@@ -443,7 +457,7 @@ export class WorldRuntime {
       case 'smith': {
         const st = this.currentStep();
         if (st?.type === 'interact' && st.target === 'smith') {
-          this.say(p, 'Кузнец', SMITH_LINES.welcome);
+          this.say(p, 'Кузнец', this.w.quest?.id === 'catacombs' ? SMITH_LINES.hell : SMITH_LINES.welcome);
           this.questEvent({ type: 'interact', target: 'smith' });
           return;
         }
@@ -501,9 +515,127 @@ export class WorldRuntime {
         }
         return;
       }
+      // ---- храм: совместные загадки ----
+      case 'plate': return this.toast(p, TEMPLE_LINES.plates);
+      case 'lever': {
+        if (p.loc === 'temple3') { // с той стороны решётки: поднять её навсегда
+          if (this.w.flags.temple_3) return this.toast(p, 'Решётка уже поднята');
+          this.puzzleSolved('temple_3', 'lever', TEMPLE_LINES.leverOther, p.loc);
+          return;
+        }
+        if (this.w.flags.temple_3) return this.toast(p, 'Решётка поднята навсегда, рычаг больше не нужен');
+        if (this.soloWorld()) { this.puzzleSolved('temple_3', 'lever', TEMPLE_LINES.leverOther, p.loc); return; }
+        p.holding = p.loc; p.holdAt = { x: p.x, y: p.y }; p.moving = false; p.attackTarget = null;
+        this.fx({ type: 'puzzle', id: 'lever', what: 'ok' }, p.loc);
+        this.toast(p, TEMPLE_LINES.lever);
+        this.sendWorld();
+        return;
+      }
+      case 'boulder': {
+        if (os.boulder === 'moved') return this.toast(p, TEMPLE_LINES.boulderMoved);
+        if (p.cls !== 'knight' && !this.soloWorld()) return this.toast(p, TEMPLE_LINES.boulderHeavy);
+        os.boulder = 'moved';
+        this.fx({ type: 'puzzle', id: 'boulder', what: 'ok' }, p.loc);
+        this.toast(p, TEMPLE_LINES.boulderMoved);
+        this.sendWorld();
+        return;
+      }
+      case 'crystal': {
+        if (this.w.flags.temple_4) return this.toast(p, 'Кристалл сияет ровным светом');
+        if (os.boulder !== 'moved') return this.toast(p, TEMPLE_LINES.crystalBlocked);
+        if (p.cls !== 'mage' && !this.soloWorld()) return this.toast(p, TEMPLE_LINES.crystalMagic);
+        this.puzzleSolved('temple_4', 'crystal', TEMPLE_LINES.crystalSolved, p.loc);
+        return;
+      }
+      case 'plaque': return this.say(p, 'Зеркальная табличка', [this.runeHint(p)]);
+      case 'rune': {
+        if (this.w.flags.cata_1) return this.toast(p, 'Руны уже сияют');
+        const seq = this.runeSeq();
+        const step = Number(os.runeStep ?? 0);
+        const idx = Number(o.id.slice(4));
+        if (seq[step] !== idx) {
+          os.runeStep = '0'; delete os.runeLit; delete os.runeSeq; // новый порядок: перебором не пройти, сверяйте подсказки заново
+          this.fx({ type: 'puzzle', id: 'runes', what: 'reset' }, p.loc);
+          for (const q of this.players.values()) if (q.loc === p.loc) this.toast(q, TEMPLE_LINES.runesWrong);
+          this.sendWorld();
+          return;
+        }
+        os.runeStep = String(step + 1);
+        os.runeLit = os.runeLit ? `${os.runeLit},${idx}` : String(idx);
+        this.fx({ type: 'puzzle', id: o.id, what: 'ok' }, p.loc);
+        if (step + 1 >= RUNE_SEQ_LEN) { this.puzzleSolved('cata_1', 'runes', TEMPLE_LINES.runesSolved, p.loc); return; }
+        this.sendWorld();
+        return;
+      }
+      case 'hellForge': {
+        if (!this.w.flags.boss_forgeGuardian) return this.toast(p, HELL_FORGE_LINES.locked);
+        if (this.w.flags.hellForgeLit) return this.toast(p, HELL_FORGE_LINES.done);
+        this.w.flags.hellForgeLit = true;
+        this.fx({ type: 'puzzle', id: 'hellForge', what: 'solved' }, p.loc);
+        for (const q of this.players.values()) if (q.loc === p.loc) this.say(q, 'Адская кузница', HELL_FORGE_LINES.lit);
+        this.questEvent({ type: 'flag', flag: 'hellForgeLit' });
+        this.sendWorld();
+        return;
+      }
       default:
         return;
     }
+  }
+
+  /** Кто-то держит рычаг зала решётки (держатель в зале и в игре). */
+  private leverHeld() {
+    return [...this.players.values()].some(q => q.holding === 'temple2' && q.loc === 'temple2' && q.socket);
+  }
+
+  /** В мире один герой (тестовый одиночный режим): загадки на двоих решаются в одиночку. */
+  private soloWorld() { return this.wf.meta.members.length < 2; }
+
+  /** Загадка решена: флаг мира открывает дверь зала, всем в зале - сообщение. */
+  private puzzleSolved(flag: string, id: string, text: string, loc: LocId) {
+    this.w.flags[flag] = true;
+    this.touch();
+    this.fx({ type: 'puzzle', id, what: 'solved' }, loc);
+    for (const q of this.players.values()) if (q.loc === loc) this.toast(q, text);
+    this.questEvent({ type: 'flag', flag });
+    this.sendWorld();
+  }
+
+  private releaseLever(p: PState) {
+    if (!p.holding) return;
+    const loc = p.holding as LocId;
+    p.holding = null; p.holdAt = null;
+    if (!this.w.flags.temple_3) this.fx({ type: 'puzzle', id: 'lever', what: 'reset' }, loc);
+    this.sendWorld();
+  }
+
+  /** Порядок рун мира: три разные руны, выбираются один раз. */
+  private runeSeq(): number[] {
+    const os = this.w.objState;
+    if (!os.runeSeq) {
+      const pool = RUNES.map((_, i) => i).sort(() => Math.random() - 0.5);
+      os.runeSeq = pool.slice(0, RUNE_SEQ_LEN).join(',');
+      this.touch();
+    }
+    return os.runeSeq.split(',').map(Number);
+  }
+
+  /** Зеркальная табличка: каждый видит свою половину подсказки (одному в мире - целиком). */
+  private runeHint(p: PState): string {
+    const seq = this.runeSeq().map(i => RUNES[i].name);
+    if (this.soloWorld()) return `Порядок рун: ${seq.join(', ')}.`;
+    if (p.slot === 0) return `В зеркале проступают знаки: первая руна - ${seq[0]}, третья - ${seq[2]}. Вторую видит напарник.`;
+    return `В зеркале проступает знак: вторая руна - ${seq[1]}. Первую и третью видит напарник.`;
+  }
+
+  /** Две плиты: дверь первого зала открывается, когда на обеих плитах стоят герои (в одиночном мире хватает одной). */
+  private tickPlates() {
+    if (this.w.flags.temple_2 || !this.w.flags.temple_1) return;
+    const here = [...this.players.values()].filter(p => p.loc === 'temple' && p.socket && p.pose !== 'downed');
+    if (!here.length) return;
+    const [a, b] = PLATES;
+    if (!a || !b) return;
+    const onA = here.some(p => dist(p.x, p.y, a.x, a.y) < 24), onB = here.some(p => dist(p.x, p.y, b.x, b.y) < 24);
+    if (this.soloWorld() ? onA || onB : onA && onB) this.puzzleSolved('temple_2', 'plates', TEMPLE_LINES.platesSolved, 'temple');
   }
 
   /** Посадить на пустую грядку: нужны садовые инструменты и семя. */
@@ -604,6 +736,7 @@ export class WorldRuntime {
 
   private moveTo(p: PState, loc: LocId, x: number, y: number) {
     p.loc = loc; p.x = x; p.y = y; p.moving = false; p.pose = 'idle';
+    this.releaseLever(p);
     p.attackTarget = null; p.fishing = null; p.sleepReady = false; p.lastPosAt = Date.now(); p.anchor = null; p.reviving = null;
     for (const list of this.monsters.values()) for (const m of list) if (m.target === p.slot) m.target = null;
     p.socket?.emit('enter', { loc, x, y });
@@ -907,7 +1040,7 @@ export class WorldRuntime {
       }
       case 'unlockAll':
         for (const l of Object.values(LOCATIONS)) if (l.unlockFlag) this.w.flags[l.unlockFlag] = true;
-        this.w.flags.unlock_cave = true; this.w.flags.unlock_camp = true;
+        this.w.flags.unlock_cave = true; this.w.flags.unlock_camp = true; this.w.flags.unlock_temple = true; this.w.flags.unlock_catacombs = true;
         return done('все территории открыты');
       case 'village': {
         const st = String(arg);
@@ -930,6 +1063,11 @@ export class WorldRuntime {
         return done('мир сброшен к началу');
       }
       case 'save': this.save(); return done('сохранено');
+      case 'puzzleReset': // загадки храма заново
+        for (const f of ['temple_2', 'temple_3', 'temple_4', 'cata_1']) delete this.w.flags[f];
+        for (const k of ['runeSeq', 'runeStep', 'runeLit', 'boulder', 'leverHeld']) delete this.w.objState[k];
+        for (const q of this.players.values()) { q.holding = null; q.holdAt = null; }
+        return done('загадки храма сброшены');
       case 'down':
         p.hp = 0; p.pose = 'downed'; p.downedAt = Date.now(); p.attackTarget = null; p.moving = false;
         return done('без сознания');
@@ -1215,13 +1353,14 @@ export class WorldRuntime {
   /** Этаж пещеры или участок лагеря пройден: с боссом - босс побеждён, иначе не осталось врагов. Открывает следующий. */
   private checkFloorCleared(loc: LocId) {
     const ch = chainOf(loc);
-    if (!ch?.nextFlag || this.w.flags[ch.nextFlag]) return;
+    if (!ch?.nextFlag || this.w.flags[ch.nextFlag] || ch.chain === 'temple') return; // в храме двери открывают загадки
     const bossKind = LOCATIONS[loc].spawns.find(s => MONSTERS[s.kind].boss)?.kind;
     const done = bossKind ? !!this.w.flags[MONSTERS[bossKind].boss!.flag] : this.aggressiveAlive(loc) === 0;
     if (!done) return;
     this.w.flags[ch.nextFlag] = true;
     this.touch();
-    const text = ch.chain === 'cave' ? `Путь вниз свободен: открыт этаж ${ch.n + 1}` : 'Охрана разбита: ворота в следующий участок лагеря открыты';
+    const text = ch.chain === 'cave' ? `Путь вниз свободен: открыт этаж ${ch.n + 1}`
+      : ch.chain === 'catacombs' ? `Путь свободен: открыта секция катакомб ${ch.n + 1}` : 'Охрана разбита: ворота в следующий участок лагеря открыты';
     for (const p of this.players.values()) if (p.loc === loc) this.toast(p, text);
     this.questEvent({ type: 'flag', flag: ch.nextFlag });
   }
@@ -1256,6 +1395,7 @@ export class WorldRuntime {
     }
     if (p.hp <= 0) {
       p.hp = 0; p.pose = 'downed'; p.downedAt = Date.now(); p.attackTarget = null; p.moving = false; p.anchor = null;
+      this.releaseLever(p);
       this.toastAll(`${p.name} без сознания!`);
       p.socket?.emit('tutorial', 'downed');
     }
@@ -1558,6 +1698,7 @@ export class WorldRuntime {
     const dt = Math.min(0.1, (now - this.lastTick) / 1000);
     this.lastTick = now;
     this.tickPlayers(now);
+    this.tickPlates();
     for (const loc of WORLD_LOCS) this.tickMonsters(loc, dt, now);
   }
 
