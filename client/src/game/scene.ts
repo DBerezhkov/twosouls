@@ -494,14 +494,28 @@ export class GameScene extends Phaser.Scene {
       this.goDo({ type: 'interact', id: o.id }, pt.x, pt.y);
       return;
     }
-    // земля
+    // земля; рядом с туманом - сразу в туман (на телефоне клетки тумана у края карты закрыты панелями)
     this.target = null;
     this.pending = null;
     socketEmit('attack', { target: null });
-    this.walkTo(wx, wy);
+    const ex = this.exitNear(wx, wy);
+    if (ex) this.walkTo(ex.x, ex.y);
+    else this.walkTo(wx, wy);
     this.marker.clear().lineStyle(2, 0xffffff, 0.8).strokeEllipse(wx, wy, 16, 8);
     this.marker.setAlpha(1);
     this.tweens.add({ targets: this.marker, alpha: 0, duration: 600 });
+  }
+
+  /** Ближайшая клетка тумана не дальше 2 клеток от точки касания (центр клетки в пикселях). */
+  private exitNear(wx: number, wy: number): { x: number; y: number } | null {
+    const m = this.map, tx = Math.floor(wx / TILE), ty = Math.floor(wy / TILE);
+    let best: { x: number; y: number } | null = null, bd = 1e9;
+    for (let y = ty - 2; y <= ty + 2; y++) for (let x = tx - 2; x <= tx + 2; x++) {
+      if (!m.exits[y]?.[x]) continue;
+      const p = { x: x * TILE + TILE / 2, y: y * TILE + TILE / 2 }, d = Math.hypot(p.x - wx, p.y - wy);
+      if (d < bd) { bd = d; best = p; }
+    }
+    return best;
   }
 
   private objectAt(wx: number, wy: number): MapObj | null {

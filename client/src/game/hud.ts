@@ -53,7 +53,8 @@ export class Hud {
   private modalKind = '';
   private hintTimer = 0;
   private timer = 0;
-  private chatOpen = true;
+  /** Маленький экран (телефон): чат свёрнут, пока его не откроют. */
+  private chatOpen = !matchMedia('(max-width: 820px), (max-height: 520px)').matches;
   private unread = 0;
   private portraitKey: Record<number, string> = {};
   private chestState: Inventory = {};
@@ -73,7 +74,7 @@ export class Hud {
           <button class="ab meat"><span class="ico">🍖</span><span class="nm">x0</span><kbd>3</kbd><i class="cd"></i></button>
           <button class="ctx"><span></span><kbd>E</kbd></button>
         </div>
-        <div class="chat open">
+        <div class="chat${this.chatOpen ? ' open' : ''}">
           <div class="chathead">Чат <b class="unread"></b><span class="voicebar">
             <button class="mic" title="Микрофон">🎙 выкл</button>
             <button class="pmute" title="Звук напарника">🔊</button>
