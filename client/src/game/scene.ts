@@ -931,7 +931,7 @@ export class GameScene extends Phaser.Scene {
       spr.setFrame(frame(v.dir, atk < 0.45 ? a : b));
     } else if (v.moving && pl.pose !== 'downed') {
       const wc = walkCols(pl.cls, pl.gender, tier);
-      spr.setFrame(frame(v.dir, wc[Math.floor(t * (wc.length > 4 ? 12 : 9)) % wc.length]));
+      spr.setFrame(frame(v.dir, wc[Math.floor(t * (wc.length > 4 ? wc.length * 2 : 9)) % wc.length])); // кадры PixelLab: цикл за полсекунды
     } else spr.setFrame(frame(pl.pose === 'downed' ? 0 : v.dir, F.idle));
     if (pl.pose === 'downed') { spr.setRotation(-Math.PI / 2).setAlpha(0.75).setPosition(v.x - 14 * HERO_K, v.y - 4 * HERO_K); }
     if (now - v.flashAt < 160) spr.setAlpha(0.45);

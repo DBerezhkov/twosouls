@@ -9,9 +9,10 @@ export const HERO_K = HERO_SCALE / 0.46;
 
 /** Кадры в строке атласа: стойка, 4 шага, удар (меч у воина, магия у волшебника), щит у воина / жест у волшебника. */
 export const F = { idle: 0, walk: [1, 2, 3, 4], attack: 5, extra: 6 } as const;
-/** Кадры шага: у комплекта с шагом из PixelLab 6 кадров после 7 обычных. */
+/** Кадры шага: у комплекта с шагом из PixelLab n кадров после 7 обычных. */
 export function walkCols(cls: ClassId, gender: Gender, tier: number): readonly number[] {
-  return sheetOf(cls, gender).walkTiers?.includes(tier) ? [7, 8, 9, 10, 11, 12] : F.walk;
+  const n = sheetOf(cls, gender).walk?.[tier];
+  return n ? Array.from({ length: n }, (_, i) => 7 + i) : F.walk;
 }
 
 export const heroKey = (cls: ClassId, gender: Gender) => `hero_${cls}_${gender}`;
