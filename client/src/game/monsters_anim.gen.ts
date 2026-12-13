@@ -1,0 +1,3 @@
+// Сгенерировано tools/anim_monster.py, руками не править.
+// Анимированный монстр: строки - направления игры (0 вниз, 1 влево, 2 вправо, 3 вверх), cols кадров в строке.
+export const MONSTER_ANIM_SHEETS: Record<string, { w: number; h: number; foot: number; scale: number; cols: number; anim: { idle: number[]; walk: number[]; attack: number[] } }> = {"bigCrab": {"w": 247, "h": 238, "foot": 8, "scale": 0.5, "cols": 10, "anim": {"idle": [0, 1], "walk": [2, 3, 4, 5], "attack": [6, 7, 8, 9]}}, "caveRat": {"w": 111, "h": 78, "foot": 8, "scale": 0.5, "cols": 6, "anim": {"idle": [0], "walk": [0, 1, 2, 3], "attack": [4, 5]}}};

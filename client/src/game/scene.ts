@@ -935,6 +935,17 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /** Кадр монстра. Старые листы: кадр = направление. Анимированные: удар 0.5 с после атаки, шаг при движении, иначе стойка. */
+  private monFrame(s: MonArt, v: View, m: MonsterPub, t: number, now: number): number {
+    if (!s.anim || !s.cols) return m.dead ? 1 : v.dir;
+    const row = v.dir * s.cols;
+    if (m.dead) return row + s.anim.idle[0];
+    const since = now - v.attackAt;
+    if (since >= 0 && since < 500) return row + s.anim.attack[Math.min(s.anim.attack.length - 1, Math.floor(since / 500 * s.anim.attack.length))];
+    const seq = m.moving ? s.anim.walk : s.anim.idle;
+    return row + seq[Math.floor(t * (m.moving ? 8 : 2)) % seq.length];
+  }
+
   private drawMon(v: View, m: MonsterPub, t: number, now: number) {
     const g = v.g;
     g.clear(); v.extra.clear();
@@ -947,9 +958,9 @@ export class GameScene extends Phaser.Scene {
     // единый каталог (assets.ts): лист, оттенок и масштаб; новые монстры пока перекрашенные старые
     const s = MONSTER_ART[m.kind];
     if (!v.spr) v.spr = this.add.sprite(v.x, v.y, `mon_${s.sheet}`).setScale(s.scale).setOrigin(0.5, (s.h - s.foot) / s.h);
-    const hop = m.moving && !m.dead ? Math.abs(Math.sin((t + v.id.length) * 12)) * 2 : 0;
+    const hop = m.moving && !m.dead && !s.anim ? Math.abs(Math.sin((t + v.id.length) * 12)) * 2 : 0;
     const enraged = v.enragedAt && !m.dead;
-    v.spr.setFrame(m.dead ? 1 : v.dir).setPosition(v.x, v.y - hop).setDepth(v.y).setAlpha(g.alpha).setVisible(g.visible)
+    v.spr.setFrame(this.monFrame(s, v, m, t, now)).setPosition(v.x, v.y - hop).setDepth(v.y).setAlpha(g.alpha).setVisible(g.visible)
       .setRotation(m.dead ? -Math.PI / 2 : 0).setTint(m.dead ? 0x888888 : enraged ? 0xff7070 : s.tint ?? 0xffffff);
     v.extra.fillStyle(0x000000, 0.25).fillEllipse(v.x, v.y, (s.w * s.scale) * 0.7, 8).setDepth(-8000); // тень
     if (MONSTERS[m.kind].boss && !m.dead) v.extra.lineStyle(2, 0xffc040, 0.6).strokeEllipse(v.x, v.y, s.w * s.scale * 0.8, 14);

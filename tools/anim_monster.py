@@ -1,0 +1,96 @@
+# Анимированный монстр из атласа Димы: строки - направления, в строке кадры (стойка, шаг, удар).
+# Выход: client/public/assets/monsters/<вид>.png - 4 строки по направлениям игры (0 вниз, 1 влево, 2 вправо, 3 вверх)
+# по N кадров, и запись в client/src/game/monsters_anim.gen.ts (размер кадра, ноги, масштаб, номера кадров анимаций).
+# Нет строки «вверх» - берётся строка «вниз». Размер: самая длинная сторона первого кадра «влево» = SIZE px мира.
+# Запуск: python3 tools/anim_monster.py
+import json
+from pathlib import Path
+import numpy as np
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT_K = 2  # атлас вдвое крупнее, в игре масштаб 1/OUT_K
+PAD = 2
+SHEETS = {
+    # Большой краб (босс озера): ряды вниз, влево, вправо; 10 кадров: 2 стойка, 4 шаг, 4 удар (замах, удар, пыль)
+    'bigCrab': dict(src='assets/source/monsters/bigCrab_anim.png', rows=[0, 1, 2, 0], n=10, size=100,
+                    anim={'idle': [0, 1], 'walk': [2, 3, 4, 5], 'attack': [6, 7, 8, 9]}),
+    # Пещерная крыса: ряды вниз, влево, вправо, вверх; 6 кадров: 4 шаг, присела, укус (между кадрами чёрточки-разделители)
+    'caveRat': dict(src='assets/source/monsters/caveRat_anim.png', rows=[0, 1, 2, 3], n=6, size=44,
+                    anim={'idle': [0], 'walk': [0, 1, 2, 3], 'attack': [4, 5]}),
+}
+
+
+def runs(v, gap):
+    out, s, g, e = [], None, 0, 0
+    for i, x in enumerate(v):
+        if x:
+            if s is None: s = i
+            g, e = 0, i
+        elif s is not None:
+            g += 1
+            if g > gap: out.append([s, e]); s = None
+    if s is not None: out.append([s, e])
+    return out
+
+
+def frames_of(a, n):
+    """Ряды атласа и кадры в каждом: полосы по прозрачности, слипшиеся кадры делятся по самому узкому месту."""
+    al = a[..., 3] > 40
+    bands = runs(al.any(1), 15)
+    rows = []
+    for y0, y1 in bands:
+        prof = al[y0:y1 + 1].sum(0)
+        cols = [c for c in runs(prof > 0, 3) if c[1] - c[0] >= 10]  # тонкие линии-разделители не кадры
+        while len(cols) < n:  # самый широкий кусок пополам по минимуму профиля в средней трети
+            i = max(range(len(cols)), key=lambda k: cols[k][1] - cols[k][0])
+            c0, c1 = cols[i]; w = c1 - c0
+            cut = c0 + w // 3 + int(np.argmin(prof[c0 + w // 3:c1 - w // 3]))
+            cols[i:i + 1] = [[c0, cut], [cut + 1, c1]]
+        rows.append([(y0, y1, c0, c1) for c0, c1 in cols[:n]])
+    return rows
+
+
+def body_area(f):
+    rgb = f[..., :3].astype(int)
+    return int(((f[..., 3] > 40) & (rgb.max(2) - rgb.min(2) > 60)).sum())
+
+
+def body_cx(f):
+    """Центр тела по горизонтали: цветные пиксели, без серых следов удара."""
+    rgb = f[..., :3].astype(int)
+    sat = rgb.max(2) - rgb.min(2)
+    m = (f[..., 3] > 40) & (sat > 60)
+    xs = np.nonzero(m)[1]
+    return float(xs.mean()) if len(xs) else f.shape[1] / 2
+
+
+meta = {}
+for kind, d in SHEETS.items():
+    a = np.asarray(Image.open(ROOT / d['src']).convert('RGBA'))
+    rows = frames_of(a, d['n'])
+    first_left = rows[d['rows'][1]][0]
+    k = d['size'] * OUT_K / max(first_left[1] - first_left[0], first_left[3] - first_left[2])
+    cut = [[a[y0:y1 + 1, c0:c1 + 1] for y0, y1, c0, c1 in rows[r]] for r in d['rows']]
+    # художник рисует кадры разного размера: каждый кадр подгоняется к первому кадру ряда по площади тела
+    fk = [[min(1.35, max(0.8, (body_area(row[0]) / max(1, body_area(f))) ** 0.5)) for f in row] for row in cut]
+    # ширина кадра с запасом под смещение по центру тела, высота - по самой высокой полосе
+    half = max(max(body_cx(f), f.shape[1] - body_cx(f)) * fk[r][i] for r, row in enumerate(cut) for i, f in enumerate(row))
+    fw = int(np.ceil(2 * half * k)) + PAD * 2
+    fh = int(np.ceil(max(f.shape[0] * fk[r][i] for r, row in enumerate(cut) for i, f in enumerate(row)) * k)) + PAD * 2
+    atlas = Image.new('RGBA', (fw * d['n'], fh * 4), (0, 0, 0, 0))
+    for di, row in enumerate(cut):
+        for fi, f in enumerate(row):
+            kk = k * fk[di][fi]
+            im = Image.fromarray(f).resize((max(1, round(f.shape[1] * kk)), max(1, round(f.shape[0] * kk))), Image.LANCZOS)
+            x = fi * fw + round(fw / 2 - body_cx(f) * kk)
+            atlas.alpha_composite(im, (x, di * fh + fh - PAD - im.height))  # низ полосы ряда - земля
+    atlas.save(ROOT / f'client/public/assets/monsters/{kind}.png', optimize=True)
+    meta[kind] = {'w': fw, 'h': fh, 'foot': PAD + 6, 'scale': 1 / OUT_K, 'cols': d['n'], 'anim': d['anim']}
+    print(kind, 'кадр', fw, 'x', fh, 'в мире', round(fw / OUT_K), 'x', round(fh / OUT_K))
+
+ts = ('// Сгенерировано tools/anim_monster.py, руками не править.\n'
+      '// Анимированный монстр: строки - направления игры (0 вниз, 1 влево, 2 вправо, 3 вверх), cols кадров в строке.\n'
+      'export const MONSTER_ANIM_SHEETS: Record<string, { w: number; h: number; foot: number; scale: number; cols: number;'
+      ' anim: { idle: number[]; walk: number[]; attack: number[] } }> = ' + json.dumps(meta) + ';\n')
+(ROOT / 'client/src/game/monsters_anim.gen.ts').write_text(ts)

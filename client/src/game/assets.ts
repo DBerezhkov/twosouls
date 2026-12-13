@@ -2,8 +2,13 @@
 // Временная графика заменяется здесь (или новым листом в tools/monster_sheet.py) без правки игровой логики.
 import type { MonsterKind } from '../../../shared/config.ts';
 import { MONSTER_SHEETS } from './monsters.gen.ts';
+import { MONSTER_ANIM_SHEETS } from './monsters_anim.gen.ts';
 
-export interface MonArt { sheet: string; w: number; h: number; foot: number; scale: number; tint?: number }
+export interface MonArt {
+  sheet: string; w: number; h: number; foot: number; scale: number; tint?: number;
+  /** Анимированный лист (tools/anim_monster.py): cols кадров на направление, номера кадров стойки, шага и удара. */
+  cols?: number; anim?: { idle: number[]; walk: number[]; attack: number[] };
+}
 
 /** Монстр из существующего листа: k - во сколько раз крупнее, tint - временная перекраска. */
 const from = (sheet: string, k = 1, tint?: number): MonArt => {
@@ -11,10 +16,13 @@ const from = (sheet: string, k = 1, tint?: number): MonArt => {
   return { sheet, w: s.w, h: s.h, foot: s.foot, scale: s.scale * k, tint };
 };
 
+/** Монстр с анимацией: свой лист Димы, кадры по направлениям. */
+const anim = (sheet: string, k = 1): MonArt => ({ ...MONSTER_ANIM_SHEETS[sheet], sheet, scale: MONSTER_ANIM_SHEETS[sheet].scale * k });
+
 export const MONSTER_ART: Record<MonsterKind, MonArt> = {
   rat: from('rat'), deer: from('deer'), slime: from('slime'), crab: from('crab'), goblin: from('goblin'),
-  bigCrab: from('crab', 1.6, 0xff9070),
-  caveRat: from('rat', 1.1, 0x9a9aa8),
+  bigCrab: anim('bigCrab'),
+  caveRat: anim('caveRat'),
   caveSlime: from('slime', 1.15, 0x9aff8a),
   caveGoblin: from('goblin', 1, 0xc8d0a0),
   bigCaveRat: from('rat', 2.4, 0xb0a090),
@@ -49,7 +57,7 @@ export const MONSTER_ART: Record<MonsterKind, MonArt> = {
 };
 
 /** Листы монстров для загрузки (ключ текстуры mon_<лист>). */
-export const MONSTER_SHEET_KEYS = Object.keys(MONSTER_SHEETS);
+export const MONSTER_SHEET_KEYS = [...Object.keys(MONSTER_SHEETS), ...Object.keys(MONSTER_ANIM_SHEETS)];
 
 /** Фоновая музыка: ключ из LocationDef.music -> файл в client/public/assets. Пока есть только деревня. */
 export const MUSIC: Record<string, string> = {
