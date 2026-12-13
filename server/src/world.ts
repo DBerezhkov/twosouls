@@ -83,8 +83,8 @@ export class WorldRuntime {
       else this.respawn(loc, true);
     }
     this.tickTimer = setInterval(() => this.tick(), TICK_MS);
-    this.snapTimer = setInterval(() => this.sendSnapshots(), SNAPSHOT_MS);
-    this.saveTimer = setInterval(() => { if (this.dirty) this.save(); }, AUTOSAVE_MS);
+    this.snapTimer = setInterval(() => this.safe(() => this.sendSnapshots()), SNAPSHOT_MS);
+    this.saveTimer = setInterval(() => { if (this.dirty) this.safe(() => this.save()); }, AUTOSAVE_MS);
   }
 
   private get journal() { return this.w.stats!; }
@@ -132,6 +132,7 @@ export class WorldRuntime {
     p.moving = false;
     p.attackTarget = null;
     p.sleepReady = false;
+    this.cancelRevive(p);
     this.broadcastPresence();
     this.checkSleep();
   }
@@ -140,21 +141,21 @@ export class WorldRuntime {
   remove(slot: number) {
     const p = this.players.get(slot);
     if (!p) return;
-    this.save();
+    this.safe(() => this.save());
     if (p.socket) p.socket.leave(this.room);
     this.players.delete(slot);
     for (const list of this.monsters.values()) for (const m of list) if (m.target === slot) m.target = null;
-    this.toastAll(`${p.name} ушёл спать домой`);
+    this.toastAll(`${p.name} вышел из игры`);
     this.broadcastPresence();
     this.checkSleep();
     if (this.players.size === 0) this.unload();
   }
 
   private unload() {
-    this.save();
     clearInterval(this.tickTimer);
     clearInterval(this.snapTimer);
     clearInterval(this.saveTimer);
+    this.safe(() => this.save());
     this.onUnload(this);
   }
 
@@ -536,6 +537,7 @@ export class WorldRuntime {
       if (!mon) return this.toast(p, 'Рядом нет врага');
       p.cds.shieldBash = now + ABILITIES.shieldBash.cooldown;
       mon.stunUntil = now + ABILITIES.shieldBash.stunMs;
+      if (mon.cast) mon.cast.at += ABILITIES.shieldBash.stunMs; // удар не должен сработать сразу после оглушения
       mon.tauntSlot = slot; mon.tauntUntil = now + ABILITIES.shieldBash.tauntMs;
       this.hitMonster(p, mon, ABILITIES.shieldBash.mult, 'bash');
       if (!p.attackTarget && mon.state !== 'dead') p.attackTarget = mon.id;
@@ -869,7 +871,6 @@ export class WorldRuntime {
 
   /** Сохранение всего мира одним атомарным файлом: и по сну, и автоматически (раз в AUTOSAVE_MS при изменениях). */
   save() {
-    this.dirty = false;
     const players = [0, 1].map(s => {
       const p = this.players.get(s);
       if (!p) return this.wf.save!.players[s];
@@ -884,7 +885,8 @@ export class WorldRuntime {
     }
     const save: WorldSave = { ...structuredClone(this.w), version: SAVE_VERSION, mobs, players, savedAt: Date.now() };
     this.wf.save = save;
-    writeWorld(this.wf);
+    writeWorld(this.wf); // бросит при сбое диска: dirty остаётся, автосохранение повторит
+    this.dirty = false;
   }
 
   // ---------------- задания ----------------
@@ -994,7 +996,9 @@ export class WorldRuntime {
     const m = getMap(loc);
     const list: Mon[] = [];
     const players = [...this.players.values()].filter(p => p.loc === loc);
-    for (const sp of def.spawns) {
+    // босс первым: его зона - одна клетка, и обычный моб рядом не должен её занять
+    const spawns = [...def.spawns].sort((a, b) => Number(!!MONSTERS[b.kind].boss) - Number(!!MONSTERS[a.kind].boss));
+    for (const sp of spawns) {
       if (!this.spawnAllowed(sp.kind, sp.needFlag)) continue;
       for (let i = 0; i < sp.count; i++) {
         const big = sp.zone.w * sp.zone.h > 400;
@@ -1247,7 +1251,7 @@ export class WorldRuntime {
     if (mon.def.boss) {
       mon.x = mon.homeX; mon.y = mon.homeY;
       const list = this.monsters.get(mon.loc) ?? [];
-      this.monsters.set(mon.loc, list.filter(s => !s.summoned));
+      for (let i = list.length - 1; i >= 0; i--) if (list[i].summoned) list.splice(i, 1); // на месте: цикл тика идёт по этому же массиву
     }
   }
 
@@ -1404,7 +1408,16 @@ export class WorldRuntime {
     }
   }
 
+  /** Ошибка в таймере не должна ронять сервер со всеми мирами: пишем в лог и живём дальше. */
+  private safe(fn: () => void) {
+    try { fn(); } catch (e) { console.error(`[мир ${this.wf.meta.id}]`, e); }
+  }
+
   private tick() {
+    this.safe(() => this.tickBody());
+  }
+
+  private tickBody() {
     const now = Date.now();
     const dt = Math.min(0.1, (now - this.lastTick) / 1000);
     this.lastTick = now;

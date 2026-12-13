@@ -120,6 +120,7 @@ io.on('connection', (socket) => {
     const was = wf.meta.members.find(m => m.token === s.token);
     if (was) { if (was.hidden) { delete was.hidden; writeWorld(wf); } return ack?.({ id: wf.meta.id }); } // вернулся по коду - мир снова в списке
     if (wf.meta.members.length >= 2) return ack?.({ error: 'В этом мире уже двое игроков' });
+    if (wf.meta.started) return ack?.({ error: 'Это приключение уже началось без второго героя' });
     wf.meta.members.push({ token: s.token, slot: 1, name: s.name, ready: false });
     writeWorld(wf);
     ack?.({ id: wf.meta.id });
