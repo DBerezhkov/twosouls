@@ -1,37 +1,14 @@
 # Генератор ASCII-карты «Лесной опушки» под фон assets/forest/forest_edge.jpg (1920x832 = 60x26 клеток по 32 px).
+# Запуск: python3 tools/forest_edge_map.py [проверка.png]
+# Проходимость - по разметке Димы assets/source/walk/forest_edge.png (красные клетки), см. tools/walk_mask.py.
+import os, sys
+sys.path.insert(0, os.path.dirname(__file__))
+from walk_mask import grid, check_image
 W, H = 60, 26
-g = [['.'] * W for _ in range(H)]
-def box(x0, y0, x1, y1, ch='X'):
-    for y in range(y0, y1 + 1):
-        for x in range(x0, x1 + 1):
-            g[y][x] = ch
+g = grid('assets/source/walk/forest_edge.png')
+assert len(g) == H and len(g[0]) == W
 def put(x, y, ch='X'): g[y][x] = ch
-
-box(0, 0, W - 1, 0)                 # верхний край: деревья
-box(0, 0, 6, 7)                     # скалы слева сверху
-box(0, 8, 0, 25)                    # левый край, кусты
-box(10, 7, 14, 9); box(11, 5, 13, 6)  # ствол большого дерева
-box(7, 9, 10, 10)                   # камень под деревом
-box(18, 6, 21, 7)                   # кусты
-box(26, 0, 29, 5)                   # ствол дерева сверху
-box(23, 7, 25, 7)                   # камень у тропы
-box(33, 5, 36, 6)                   # кусты и камень справа от тропы
-box(43, 0, 46, 1); put(45, 2)       # камень сверху справа
-box(50, 6, 53, 11)                  # ствол правого дерева
-box(40, 10, 44, 13)                 # камни справа
-box(56, 9, 59, 12)                  # скалы у правого края
-box(41, 18, 42, 18)                 # камень
-box(55, 15, 59, 19); box(51, 20, 59, 25)  # скалы справа снизу
-box(47, 21, 49, 23); box(48, 24, 49, 25)  # куст и камень
-box(40, 23, 45, 25)                 # камни и кусты внизу справа
-box(38, 23, 39, 25)                 # камень у края
-box(33, 22, 34, 22)                 # камень у тропы
-box(20, 15, 22, 16); put(24, 16)    # камни слева от тропы
-box(17, 15, 19, 16)                 # куст
-box(17, 21, 18, 21)                 # камень
-box(1, 19, 5, 25)                   # ствол левого дерева
-box(7, 20, 11, 24); box(5, 23, 8, 25)  # большие камни
-box(11, 20, 14, 22); box(12, 23, 14, 24)  # кусты и камень
 for x in range(38, 43): put(x, 0, 'E')  # тропа уходит наверх, к деревне
 put(28, 23, 'P')
 for row in g: print(f"      '{''.join(row)}',")
+if len(sys.argv) > 1: check_image('client/public/assets/forest/forest_edge.jpg', g, sys.argv[1])  # картинка-проверка
