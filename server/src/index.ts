@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { Server, type Socket } from 'socket.io';
 import type { ClassId, Gender } from '../../shared/config.ts';
 import type { WorldFile } from '../../shared/types.ts';
-import { findByCode, getWorld, newCode, newId, worldsOf, writeWorld } from './store.ts';
+import { findByCode, getWorld, initStore, newCode, newId, worldsOf, writeWorld } from './store.ts';
 import { DEV_MODE, initialSave, TEST_MODE, WorldRuntime } from './world.ts';
 import { touchPlayer } from './players.ts';
 
@@ -219,4 +219,5 @@ io.on('connection', (socket) => {
   });
 });
 
+await initStore();
 server.listen(PORT, () => console.log(`Две души: сервер на http://localhost:${PORT}${DEV_MODE ? ' (режим разработчика)' : ''}`));
