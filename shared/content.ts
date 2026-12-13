@@ -45,6 +45,8 @@ export interface LocationDef {
   freedFlag?: string;
   /** Нарисованный фон вместо тайлов: [до восстановления, после, после с кузнецом]. Карта тогда только задаёт проходимость. */
   backdrop?: [string, string, string?];
+  /** Не деревня: второй фон показывается, когда в мире стоит этот флаг (иначе первый). */
+  backdropFlag?: string;
   /** Флаг мира, без которого сюда нельзя попасть с карты мира. */
   unlockFlag?: string;
   /** Рекомендуемый уровень (для карты мира и выбора этажа). */
@@ -278,7 +280,7 @@ for (const f of CAVE_FLOORS) {
   const id = `cave${f.n}` as CaveFloorId;
   LOCATIONS[id] = {
     id, name: `Пещера. Этаж ${f.n}: ${f.name}`, indoor: false, respawn: 'daily', map: gen.map, spawns: gen.spawns,
-    unlockFlag: caveFlag(f.n), lvl: f.lvl, theme: f.theme, music: f.boss ? 'boss' : 'cave',
+    backdrop: gen.backdrop, backdropFlag: gen.backdropFlag, unlockFlag: caveFlag(f.n), lvl: f.lvl, theme: f.theme, music: f.boss ? 'boss' : 'cave',
   };
 }
 
@@ -287,7 +289,7 @@ for (const r of REGIONS) {
   const gen = AREA_MAPS[r.id];
   LOCATIONS[r.id] = {
     id: r.id, name: r.name, indoor: false, respawn: 'daily', map: gen.map, spawns: gen.spawns,
-    unlockFlag: r.unlockFlag, lvl: r.lvl, theme: r.theme, music: r.music, parent: r.parent, dark: r.dark,
+    backdrop: gen.backdrop, backdropFlag: gen.backdropFlag, unlockFlag: r.unlockFlag, lvl: r.lvl, theme: r.theme, music: r.music, parent: r.parent, dark: r.dark,
   };
 }
 

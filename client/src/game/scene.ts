@@ -303,7 +303,9 @@ export class GameScene extends Phaser.Scene {
           .setOrigin(0.5, 1).setDepth(o.y + 40)));
         continue;
       }
-      if (backdrop && (o.kind === 'bed' || o.kind === 'sharedChest' || o.kind === 'smith')) continue; // уже на картинке
+      if (backdrop && (o.kind === 'bed' || o.kind === 'sharedChest' || o.kind === 'smith' || o.kind === 'cage' || o.kind === 'supplies')) continue; // уже на картинке
+      // на новых фонах туннель или ворота нарисованы, переход - туман; на первом этаже пещеры лестница своя, как была
+      if (backdrop && o.kind === 'stairs' && loc !== 'cave') { this.fog(o.x, o.y); continue; }
       const artFn = OBJ_ART[o.kind];
       if (!artFn) continue;
       const by = o.kind === 'bed' ? o.y + TILE * 1.5 : o.y + TILE / 2;
@@ -452,7 +454,9 @@ export class GameScene extends Phaser.Scene {
     }
     const bd = LOCATIONS[this.loc].backdrop;
     if (this.backdrop && bd) {
-      const key = os.house !== 'repaired' ? bd[0] : S.world?.flags.smithFreed && bd[2] ? bd[2] : bd[1];
+      const flag = LOCATIONS[this.loc].backdropFlag;
+      const key = flag ? (S.world?.flags[flag] ? bd[1] : bd[0])
+        : os.house !== 'repaired' ? bd[0] : S.world?.flags.smithFreed && bd[2] ? bd[2] : bd[1];
       this.backdrop.setTexture(key).setDisplaySize(this.map.w * TILE, this.map.h * TILE);
       this.showOccluders(key);
     }
