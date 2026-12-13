@@ -204,6 +204,7 @@ async function main() {
   await waitFor(() => A2.me, 2000, 'A2 me');
   check(JSON.stringify(A2.me!.inventory) === JSON.stringify(fishBefore) && A2.loc === 'lake', 'после переподключения всё на месте');
   // выход без сна: всё сохраняется само (автосохранение), монстры без сна не возвращаются
+  await waitFor(() => A2.snap, 2000, 'снимок после переподключения'); // снимок приходит чуть позже данных героя
   const levelBefore = A2.snap!.players.find(p => p.slot === 0)!.level;
   A2.emit('leave'); B.emit('leave');
   await sleep(300);

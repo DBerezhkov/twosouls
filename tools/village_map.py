@@ -51,17 +51,20 @@ for x, y in [(29, 8), (36, 11), (26, 16), (32, 19), (6, 12)]:
 # грядки огорода и кузнец у кузницы (были в карте, но не в генераторе)
 for x, y in [(5, 15), (9, 15), (7, 18)]: put(x, y, 'G')
 put(31, 14, 'k')
-# разметка Димы по разрушенной деревне (assets/source/walk/village_ruined.png): красные клетки добавляются
-# к непроходимому выше. Карта общая на три фона, поэтому ничего не открывается: закрытые ворота и целый
-# забор целой деревни остаются непроходимыми, пока у целой деревни нет своей разметки.
+# разметка Димы (assets/source/walk/village_ruined.png и village_restored.png) заменяет прямоугольники выше:
+# карта общая на три фона, поэтому клетка непроходима, если она красная хотя бы на одной из разметок.
+# Объекты (дверь, костёр, мусор, грядки, кузнец, выходы) остаются на своих местах.
 import os, sys
 sys.path.insert(0, os.path.dirname(__file__))
 from walk_mask import red_fraction, check_image
-f = red_fraction('assets/source/walk/village_ruined.png')
+masks = [red_fraction(f'assets/source/walk/village_{k}.png') for k in ('ruined', 'restored')]
 for y in range(H):
     for x in range(W):
-        if f[y, x] > 0.5 and g[y][x] == '.': g[y][x] = 'X'
+        if g[y][x] in '.XF':
+            g[y][x] = 'X' if any(m[y, x] > 0.5 for m in masks) else '.'
 # под нижней грядкой полоса травы (огород залит целиком): иначе к грядке не подойти, достаёт только с 84 px
 for x in range(6, 11): g[20][x] = '.'
 for row in g: print(f"      '{''.join(row)}',")
-if len(sys.argv) > 1: check_image('client/public/assets/village/village_ruined.jpg', g, sys.argv[1])  # картинка-проверка
+if len(sys.argv) > 1:  # картинки-проверки: python3 tools/village_map.py <папка>
+    for k in ('ruined', 'restored', 'smith'):
+        check_image(f'client/public/assets/village/village_{k}.jpg', g, f'{sys.argv[1]}/village_{k}_proverka.png')
