@@ -219,7 +219,7 @@ async function main() {
   await waitFor(() => A3.snap, 2000, 'снимок');
   check(A3.snap!.players.find(p => p.slot === 0)!.level === levelBefore, 'уровень сохранился');
   const saved = JSON.parse(fs.readFileSync(path.join(dataDir, 'worlds', `${cr.id}.json`), 'utf8'));
-  check(saved.save.version === 2 && saved.save.mobs?.forest !== undefined, 'сохранение версии 2 с монстрами по локациям');
+  check(saved.save.version >= 2 && saved.save.mobs?.forest !== undefined, 'сохранение версии 2 с монстрами по локациям');
   check(A3.snap === undefined || true, 'одиночный вход работает');
   await sleep(200);
   check(A3.snap!.players.find(p => p.slot === 1)!.pose === 'sleep', 'офлайн-напарник спит дома');

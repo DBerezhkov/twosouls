@@ -1,6 +1,6 @@
 // Игровая сцена: карта, персонажи, монстры, управление, эффекты.
 import Phaser from 'phaser';
-import { ABILITIES, CLASSES, MONSTERS, TILE, TROPHIES } from '../../../shared/config.ts';
+import { ABILITIES, CLASSES, CROPS, ITEMS, MONSTERS, TILE, TROPHIES } from '../../../shared/config.ts';
 import { LOCATIONS, type LocId } from '../../../shared/content.ts';
 import { MONSTER_ART, MONSTER_SHEET_KEYS, MUSIC, type MonArt } from './assets.ts';
 import {
@@ -66,12 +66,18 @@ const OBJ_ART: Partial<Record<MapObj['kind'], (o: MapObj) => ObjArt>> = {
   sharedChest: () => 'sharedChest',
   table: () => 'table',
   plant: () => 'plant',
-  stairs: () => 'stairs',
+  stairs: o => (o.tag === 'gate' ? 'campGate' : 'stairs'),
   cage: () => 'cage',
+  supplies: () => 'supplies',
+  crypt: () => 'cryptDoor',
+  tomb: () => 'tomb',
 };
 
 /** Декорации-тайлы пещеры (непроходимые), временная графика. */
-const CAVE_DECO: Record<string, ObjArt> = { R: 'stalagmite', Q: 'crystal', I: 'torch', W: 'support', U: 'cart' };
+const CAVE_DECO: Record<string, ObjArt> = {
+  R: 'stalagmite', Q: 'crystal', I: 'torch', W: 'support', U: 'cart',
+  Y: 'tent', O: 'barrel', H: 'crate', K: 'bonfire', Z: 'grave', V: 'deadTree',
+};
 
 export class GameScene extends Phaser.Scene {
   hud!: HudApi;
@@ -91,6 +97,8 @@ export class GameScene extends Phaser.Scene {
   private debugG?: Phaser.GameObjects.Graphics;
   private debugT?: Phaser.GameObjects.Text;
   private trophyLayer: Phaser.GameObjects.GameObject[] = [];
+  /** Значки огорода над грядками: что растёт и сколько осталось. */
+  private gardenTexts = new Map<string, Phaser.GameObjects.Text>();
   private fisherman?: { g: Phaser.GameObjects.Graphics; x: number; y: number };
   private views = new Map<string, View>();
   private camTarget!: Phaser.GameObjects.Zone;
@@ -190,6 +198,7 @@ export class GameScene extends Phaser.Scene {
     for (const o of this.layer) { this.tweens.killTweensOf(o); o.destroy(); }
     this.layer = [];
     this.objSprites.clear();
+    this.gardenTexts.clear();
     for (const v of this.views.values()) this.destroyView(v);
     this.views.clear();
     this.showOccluders(LOCATIONS[loc].backdrop?.[0]);
@@ -218,7 +227,8 @@ export class GameScene extends Phaser.Scene {
       const ch = raw[ty][tx];
       if (backdrop && ch !== 'E') continue;
       const bx = tx * TILE + TILE / 2, by = ty * TILE + TILE;
-      if (CAVE_DECO[ch] && (LOCATIONS[loc].theme || ch !== 'R')) {
+      if (ch === 'w') add(this.add.image(bx, by, 'web').setOrigin(0.5, 1).setDepth(-9000));
+      else if (CAVE_DECO[ch] && (LOCATIONS[loc].theme || ch !== 'R')) {
         add(this.add.image(bx, by, CAVE_DECO[ch]).setOrigin(0.5, 1).setDepth(by));
       } else if (ch === 'T') {
         const art: ObjArt = (tx * 7 + ty * 3) % 4 === 0 ? 'tree2' : 'tree';
@@ -277,11 +287,16 @@ export class GameScene extends Phaser.Scene {
         this.campfire.play('fireAnim');
         continue;
       }
+      if (o.kind === 'garden') { // грядки на картинке деревни, поверх - значок посадки
+        this.gardenTexts.set(o.id, add(this.add.text(o.x, o.y - 6, '', { fontSize: '18px', stroke: '#000', strokeThickness: 3, align: 'center' })
+          .setOrigin(0.5, 1).setDepth(o.y + 40)));
+        continue;
+      }
       if (backdrop && (o.kind === 'bed' || o.kind === 'sharedChest' || o.kind === 'smith')) continue; // уже на картинке
       const artFn = OBJ_ART[o.kind];
       if (!artFn) continue;
       const by = o.kind === 'bed' ? o.y + TILE * 1.5 : o.y + TILE / 2;
-      const img = add(this.add.image(o.x, by, artFn(o)).setOrigin(0.5, 1).setDepth(o.kind === 'bed' ? o.y : o.kind === 'stairs' ? -9000 : by));
+      const img = add(this.add.image(o.x, by, artFn(o)).setOrigin(0.5, 1).setDepth(o.kind === 'bed' ? o.y : o.kind === 'stairs' && o.tag !== 'gate' ? -9000 : by));
       this.objSprites.set(o.id, img);
       if (o.kind === 'campfire') {
         this.flame = add(this.add.graphics().setDepth(by + 1));
@@ -300,6 +315,8 @@ export class GameScene extends Phaser.Scene {
     }
 
     if (loc === 'house') this.showTrophies();
+    const dark = LOCATIONS[loc].dark;
+    if (dark) add(this.add.rectangle(0, 0, m.w * TILE, m.h * TILE, 0x050814, dark).setOrigin(0, 0).setDepth(1e6 - 10)); // полумрак
     const cam = this.cameras.main;
     if (LOCATIONS[loc].indoor) cam.removeBounds().setBackgroundColor('#000000'); // комната целиком посреди чёрного экрана
     else cam.setBounds(0, 0, m.w * TILE, m.h * TILE).setBackgroundColor('#1b2a1b');
@@ -388,6 +405,14 @@ export class GameScene extends Phaser.Scene {
       if (o.kind === 'gate') img.setTexture(os.gate === 'repaired' ? 'gateFixed' : 'gateBroken');
       if (o.kind === 'fishSpot') img.setVisible(!!S.world?.flags.fishing);
       if (o.kind === 'cage') img.setTexture(os.cage === 'open' ? 'cageOpen' : 'cage');
+      if (o.kind === 'supplies') img.setAlpha(S.world?.flags.gardenTools ? 0.6 : 1);
+    }
+    for (const [id, t] of this.gardenTexts) {
+      const bed = S.world?.garden?.[id];
+      if (!bed) { t.setText(''); continue; }
+      const c = CROPS[bed.crop];
+      const ripe = bed.stage >= c.stages;
+      t.setText(ripe ? ITEMS[c.item].icon : `${bed.stage === 0 ? '🌱' : '🌿'}${bed.watered ? '💧' : ''}\n${bed.stage}/${c.stages}`).setFontSize(ripe ? 24 : 14);
     }
     const bd = LOCATIONS[this.loc].backdrop;
     if (this.backdrop && bd) {
@@ -583,7 +608,8 @@ export class GameScene extends Phaser.Scene {
     const mine = S.mine();
     if (!mine) return;
     const busy = mine.pose === 'downed' || mine.pose === 'sleep';
-    const speed = CLASSES[mine.cls].speed;
+    const slow = S.me?.slow && S.me.slow.until > Date.now() + S.serverOffset ? S.me.slow.mult : 1; // паутина
+    const speed = CLASSES[mine.cls].speed * slow;
     let dx = 0, dy = 0;
     if (!busy && !this.hud.isTyping()) {
       const k = this.keys;
@@ -659,6 +685,7 @@ export class GameScene extends Phaser.Scene {
       this.path = []; this.pending = null;
       socketEmit('pos', { x: this.me.x, y: this.me.y, dir: this.me.dir, moving: false });
       if (this.loc === 'house' || this.loc === 'edge') socketEmit('travel', { loc: 'village' });
+      else if (LOCATIONS[this.loc].parent) socketEmit('travel', { loc: LOCATIONS[this.loc].parent }); // из склепа наверх
       else {
         this.hud.openWorldMap(
           loc => socketEmit('travel', { loc }),
@@ -867,6 +894,12 @@ export class GameScene extends Phaser.Scene {
       v.extra.fillStyle(0xd83a3a).fillRect(v.x - w / 2, y, (w * m.hp) / m.maxHp, 3);
       v.extra.setDepth(1e6 - 1);
     }
+    if (m.shielded && !m.dead) { // паутинный щит: белый кокон, сжигается огнём
+      const r = s.w * s.scale * 0.5;
+      v.extra.lineStyle(2, 0xf0f0ff, 0.8).strokeEllipse(v.x, v.y - r * 0.6, r * 2.2, r * 1.8);
+      v.extra.lineStyle(1, 0xf0f0ff, 0.5).strokeEllipse(v.x, v.y - r * 0.6, r * 1.6, r * 1.3);
+      v.extra.setDepth(1e6 - 1);
+    }
     if (m.stunned && !m.dead) {
       for (let i = 0; i < 3; i++) {
         const a = t * 5 + (i * Math.PI * 2) / 3;
@@ -1061,6 +1094,27 @@ export class GameScene extends Phaser.Scene {
         if (v) { v.revive = undefined; this.floatText(v.x, v.y - 60, 'Подъём сорван', '#ff9090', 12); }
         return;
       }
+      case 'slowed': {
+        const tp = this.posOf(`p${f.slot}`);
+        if (tp) this.floatText(tp.x, tp.y - 60, 'Паутина!', '#e0e0ff', 13);
+        return;
+      }
+      case 'shield': {
+        const v = this.views.get(f.target);
+        if (v) this.floatText(v.x, v.y - 70, f.on ? 'Паутинный щит! Нужен огонь' : 'Паутина сгорела!', f.on ? '#f0f0ff' : '#ffb060', 15);
+        if (f.on) this.hud.hint('web');
+        return;
+      }
+      case 'garden': {
+        const o = this.map.objects.find(o => o.id === f.id);
+        if (o) {
+          const text = f.what === 'water' ? 'Полито 💧' : f.what === 'plant' ? `Посажено: ${f.text}` : f.text ?? '';
+          this.floatText(o.x, o.y - 40, text, f.what === 'water' ? '#9ad0ff' : '#b8ff9a', 13);
+          this.puff(o.x, o.y - 10, f.what === 'water' ? 0x9ad0ff : 0x90e070, 8);
+        }
+        sfx('collect');
+        return;
+      }
     }
   }
 
@@ -1099,7 +1153,10 @@ export class GameScene extends Phaser.Scene {
       campfire: os.campfire === 'lit' ? 'Костёр' : 'Разжечь костёр', house: os.house === 'repaired' ? 'Войти в дом' : 'Починить дом',
       bed: 'Лечь спать', sharedChest: 'Открыть сундук',
       fisherman: 'Поговорить', fishSpot: 'Рыбачить', table: null, plant: null, houseExit: null,
-      stairs: 'Спуститься ниже', cage: os.cage === 'open' ? null : 'Открыть клетку', smith: S.world?.flags.forge ? 'Кузница' : 'Поговорить',
+      stairs: o.tag === 'gate' ? 'Пройти в ворота' : 'Спуститься ниже', cage: os.cage === 'open' ? null : 'Открыть клетку',
+      smith: S.world?.flags.forge ? 'Кузница' : 'Поговорить',
+      garden: gardenLabel(o.id), supplies: S.world?.flags.gardenTools ? null : 'Обыскать склад',
+      crypt: 'Войти в склеп', tomb: 'Прочитать надпись',
     } as Record<string, string | null>)[o.kind];
     if (!label) return this.hud.setContext(null);
     this.hud.setContext(label, () => { const pt = approachPoint(this.map, o, this.me.x, this.me.y); this.goDo({ type: 'interact', id: o.id }, pt.x, pt.y); });
@@ -1114,6 +1171,15 @@ function dirOf(dx: number, dy: number, prev: number) {
 let emitFn: (ev: string, d?: unknown) => void = () => {};
 export function setEmitter(fn: (ev: string, d?: unknown) => void) { emitFn = fn; }
 function socketEmit(ev: string, d?: unknown) { emitFn(ev, d); }
+
+/** Что сделать с грядкой сейчас. */
+function gardenLabel(id: string): string {
+  if (!S.world?.flags.gardenTools) return 'Грядка';
+  const bed = S.world.garden?.[id];
+  if (!bed) return 'Посадить';
+  if (bed.stage >= CROPS[bed.crop].stages) return 'Собрать урожай';
+  return bed.watered ? 'Грядка' : 'Полить';
+}
 
 /** Мусор убран. В старых сохранениях мусор лежал в других клетках: после костра (мусор) и ремонта дома (материалы) его нет. */
 function debrisGone(o: MapObj, os: Record<string, string>) {

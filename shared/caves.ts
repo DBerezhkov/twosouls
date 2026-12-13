@@ -4,7 +4,22 @@
 import type { MonsterKind } from './config.ts';
 import type { Rect, SpawnDef } from './content.ts';
 
-export type CaveDeco = 'crystals' | 'stalagmites' | 'torches' | 'supports' | 'carts' | 'water' | 'puddles';
+export type CaveDeco = 'crystals' | 'stalagmites' | 'torches' | 'supports' | 'carts' | 'water' | 'puddles'
+  // области под открытым небом и склепы (версия 0.3)
+  | 'tents' | 'barrels' | 'crates' | 'bonfires' | 'graves' | 'deadTrees' | 'trees' | 'bushes' | 'webs' | 'rocks' | 'fences';
+
+/** Общее описание области для генератора: этаж пещеры, участок лагеря, лес, кладбище, склеп. */
+export interface AreaGenDef {
+  seed: number;
+  rooms: number;
+  deco: CaveDeco[];
+  mobs: { kind: MonsterKind; count: number }[];
+  boss?: MonsterKind;
+  /** Что стоит в последней комнате: v лестница, u ворота лагеря, J клетка, h склад, l надгробие. */
+  end?: string;
+  /** Особые объекты по одному в разные комнаты (двери склепов 1, 2, 3). */
+  extras?: string[];
+}
 
 export interface CaveFloorDef {
   n: number;
@@ -70,19 +85,25 @@ function rng(seed: number) {
 interface Room { cx: number; cy: number; rx: number; ry: number }
 
 /** Непроходимые символы генератора (должны совпадать с BLOCK_TILES в maps.ts). */
-const SOLID = new Set(['X', 'R', 'Q', 'I', 'W', 'U', '~']);
+const SOLID = new Set(['X', 'R', 'Q', 'I', 'W', 'U', '~', 'Y', 'O', 'H', 'K', 'Z', 'V', 'T', 'B', 'F']);
+/** Объекты, которые генератор ставит в комнаты (должны быть достижимы). */
+const SPECIAL = new Set(['v', 'u', 'J', 'h', 'l', '1', '2', '3']);
 
 export interface GeneratedCave { map: string[]; spawns: SpawnDef[] }
 
 export function generateCave(f: CaveFloorDef): GeneratedCave {
-  for (let attempt = 0; attempt < 40; attempt++) {
+  return generateArea({ ...f, end: f.n < CAVE_FLOOR_COUNT ? 'v' : 'J' }, `этаж пещеры ${f.n}`);
+}
+
+export function generateArea(f: AreaGenDef, what = 'область'): GeneratedCave {
+  for (let attempt = 0; attempt < 60; attempt++) {
     const r = tryGenerate(f, f.seed * 31 + attempt);
     if (r) return r;
   }
-  throw new Error(`Не удалось построить этаж пещеры ${f.n}`);
+  throw new Error(`Не удалось построить: ${what}`);
 }
 
-function tryGenerate(f: CaveFloorDef, seed: number): GeneratedCave | null {
+function tryGenerate(f: AreaGenDef, seed: number): GeneratedCave | null {
   const rand = rng(seed);
   const ri = (a: number, b: number) => a + Math.floor(rand() * (b - a + 1));
   const g: string[][] = Array.from({ length: H }, () => Array(W).fill('X'));
@@ -139,7 +160,10 @@ function tryGenerate(f: CaveFloorDef, seed: number): GeneratedCave | null {
   const ax = entry.cx, ay = H - 4;
 
   // украшения в комнатах (не во входной), только на клетках, вокруг которых пол
-  const decoChar: Record<CaveDeco, string> = { crystals: 'Q', stalagmites: 'R', torches: 'I', supports: 'W', carts: 'U', water: '~', puddles: '~' };
+  const decoChar: Record<CaveDeco, string> = {
+    crystals: 'Q', stalagmites: 'R', torches: 'I', supports: 'W', carts: 'U', water: '~', puddles: '~',
+    tents: 'Y', barrels: 'O', crates: 'H', bonfires: 'K', graves: 'Z', deadTrees: 'V', trees: 'T', bushes: 'B', webs: 'w', rocks: 'R', fences: 'F',
+  };
   const floorAround = (x: number, y: number) => {
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (g[y + dy]?.[x + dx] !== '.') return false;
     return true;
@@ -151,7 +175,8 @@ function tryGenerate(f: CaveFloorDef, seed: number): GeneratedCave | null {
         for (let y = wy - 1; y <= wy + 1; y++) for (let x = wx - 2; x <= wx + 2; x++) if (g[y]?.[x] === '.' && rand() < 0.85) g[y][x] = '~';
         continue;
       }
-      const n = d === 'torches' ? 2 : d === 'puddles' ? 2 : ri(1, 3);
+      const n = d === 'torches' || d === 'puddles' || d === 'tents' || d === 'bonfires' ? (d === 'bonfires' ? 1 : 2)
+        : d === 'graves' || d === 'trees' || d === 'webs' ? ri(3, 6) : ri(1, 3);
       for (let k = 0, a = 0; k < n && a < 30; a++) {
         const x = ri(rm.cx - rm.rx + 1, rm.cx + rm.rx - 1), y = ri(rm.cy - rm.ry + 1, rm.cy + rm.ry - 1);
         if (Math.abs(x - rm.cx) < 2 && Math.abs(y - rm.cy) < 2) continue;
@@ -161,11 +186,20 @@ function tryGenerate(f: CaveFloorDef, seed: number): GeneratedCave | null {
     }
   }
 
-  // лестница вниз / клетка с кузнецом в последней комнате
+  // лестница вниз, ворота, клетка, склад или надгробие - в последней комнате; двери склепов - в разных комнатах
   const last = order[order.length - 1];
   const special: { x: number; y: number; ch: string }[] = [];
-  if (f.n < 10) special.push({ x: last.cx + (boss ? 6 : 0), y: last.cy - (boss ? 3 : 0), ch: 'v' });
-  if (f.n === 10) special.push({ x: last.cx, y: last.cy - last.ry + 1, ch: 'J' });
+  const atTop = (ch: string) => ch === 'J' || ch === 'h' || ch === 'l';
+  if (f.end) special.push(atTop(f.end) ? { x: last.cx, y: last.cy - last.ry + 1, ch: f.end } : { x: last.cx + (boss ? 6 : 0), y: last.cy - (boss ? 3 : 0), ch: f.end });
+  const extras = f.extras ?? [];
+  if (extras.length) {
+    const pool = order.slice(1);
+    if (pool.length < extras.length) return null;
+    extras.forEach((ch, i) => {
+      const rm = pool[Math.min(pool.length - 1, Math.round(((i + 1) * pool.length) / extras.length) - 1)];
+      special.push({ x: rm.cx, y: rm.cy - rm.ry + 1, ch });
+    });
+  }
   for (const s of special) {
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (inside(s.x + dx, s.y + dy)) g[s.y + dy][s.x + dx] = '.';
     g[s.y][s.x] = s.ch;
@@ -186,10 +220,11 @@ function tryGenerate(f: CaveFloorDef, seed: number): GeneratedCave | null {
     }
   }
   for (const s of special) {
-    if (!['v', 'J'].includes(g[s.y][s.x])) return null;
+    if (!SPECIAL.has(g[s.y][s.x])) return null;
     // объект стоит на клетке; достижим, если достижим сосед
     if (![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => seen[s.y + dy]?.[s.x + dx])) return null;
   }
+  if (boss && !seen[last.cy][last.cx]) return null; // до арены босса обязательно можно дойти
   let reach = 0;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     if (g[y][x] === '.' && !seen[y][x]) g[y][x] = 'X';

@@ -1,13 +1,13 @@
 // Живой мир одной пары игроков. Сервер - единственный источник правды по бою, опыту, луту и заданиям.
 import type { Server, Socket } from 'socket.io';
 import {
-  ABILITIES, AUTOSAVE_MS, CLASSES, CLASS_SLOTS, COOK_RECIPES, EQUIPMENT, FISH_BITE_MAX, FISH_BITE_MIN, FISH_CATCH_CHANCE,
+  ABILITIES, AUTOSAVE_MS, CAMP_SEEDS, CLASSES, CLASS_SLOTS, COOK_RECIPES, CROPS, EQUIPMENT, FISH_BITE_MAX, FISH_BITE_MIN, FISH_CATCH_CHANCE,
   FISH_TABLE, FISH_XP, FOOD_ORDER, FORGE_TIERS, ITEMS, KO_HOME_HP_PCT, MAX_LEVEL, MEAT_COOLDOWN, MONSTERS,
   RECONNECT_GRACE_MS, REVIVE_HP_PCT, SNAPSHOT_MS, TICK_MS, TIER_MULT, TILE, TROPHIES, reviveDelay, xpLevelFactor, xpToNext,
-  type ItemId, type MonsterDef, type MonsterKind, type SlotId,
+  type CropId, type ItemId, type MonsterDef, type MonsterKind, type SlotId,
 } from '../../shared/config.ts';
-import { CAVE_FLOOR_COUNT, caveFlag, caveFloorOf, caveId } from '../../shared/caves.ts';
-import { FISHERMAN_LINES, LOCATIONS, QUESTS, SMITH_LINES, type LocId, type StepDef } from '../../shared/content.ts';
+import { chainOf } from '../../shared/regions.ts';
+import { CAMP_LINES, CRYPT_LINES, FISHERMAN_LINES, LOCATIONS, QUESTS, SMITH_LINES, type LocId, type StepDef } from '../../shared/content.ts';
 import { approachPoint, circleBlocked, reachOf, findPath, getMap, isExitPx, lineClear, moveWithCollision, type ParsedMap } from '../../shared/maps.ts';
 import type {
   Fx, MePriv, MonsterPub, PlayerPub, PlayerSave, Pose, Snapshot, WorldFile, WorldPub, WorldSave, WorldStats,
@@ -33,6 +33,8 @@ interface PState extends PlayerSave {
   reviving: { target: number; at: number } | null;
   /** Сколько раз героя поднимали за игровой день (задержка растёт, сон сбрасывает). */
   revived: number;
+  /** Замедление паутиной: до когда и во сколько раз. Скорость считает клиент, сервер лишь сообщает. */
+  slowUntil: number; slowMult: number;
 }
 
 interface Mon {
@@ -48,6 +50,8 @@ interface Mon {
   /** Объявленный опасный удар: бьёт по кругу в момент at. */
   cast: { x: number; y: number; r: number; mult: number; at: number } | null;
   engagedAt: number; nextSlam: number; nextAoe: number; nextSummon: number; enraged: boolean;
+  /** Паутинный щит босса до этого времени; следующий щит. */
+  shieldUntil: number; nextShield: number;
 }
 
 const NO_SPEED_CHECK = process.env.TEST_NO_SPEED === '1'; // только для автотестов
@@ -77,6 +81,7 @@ export class WorldRuntime {
     this.w = structuredClone(wf.save!);
     this.w.stats ??= emptyStats(wf.meta.createdAt);
     this.w.trophies ??= [];
+    this.w.garden ??= {};
     for (const loc of WORLD_LOCS) {
       const saved = this.w.mobs?.[loc];
       if (saved && LOCATIONS[loc].respawn !== 'none') this.restoreMobs(loc, saved);
@@ -106,7 +111,7 @@ export class WorldRuntime {
       p = {
         ...saved, loc: 'village', x: 0, y: 0, dir: 0, moving: false, pose: 'idle', socket, disconnectedAt: 0,
         lastPosAt: Date.now(), attackTarget: null, cds: {}, sleepReady: false, fishing: null, downedAt: 0,
-        anchor: null, reviving: null, revived: 0,
+        anchor: null, reviving: null, revived: 0, slowUntil: 0, slowMult: 1,
       };
       p.hp = Math.min(Math.max(1, p.hp), this.stats(p).maxHp);
       this.placeAtHome(p);
@@ -239,7 +244,8 @@ export class WorldRuntime {
     for (const loc of WORLD_LOCS) monstersLeft[loc] = this.aggressiveAlive(loc);
     return {
       day: this.w.day, flags: this.w.flags, quest: this.w.quest, questTotal, questsDone: this.w.questsDone,
-      objState: this.w.objState, monstersLeft, stats: this.journal, trophies: this.w.trophies!, dev: DEV_MODE || undefined,
+      objState: this.w.objState, monstersLeft, stats: this.journal, trophies: this.w.trophies!, garden: this.w.garden!,
+      dev: DEV_MODE || undefined,
     };
   }
 
@@ -254,6 +260,7 @@ export class WorldRuntime {
     const me: MePriv = {
       slot: p.slot, inventory: p.inventory, equipment: p.equipment, atk: st.atk, def: st.def,
       cooldowns: p.cds, serverNow: Date.now(),
+      slow: p.slowUntil > Date.now() ? { until: p.slowUntil, mult: p.slowMult } : undefined,
     };
     p.socket.emit('me', me);
   }
@@ -275,6 +282,7 @@ export class WorldRuntime {
       const mons: MonsterPub[] = (this.monsters.get(p.loc) ?? []).map(m => ({
         id: m.id, kind: m.kind, x: Math.round(m.x), y: Math.round(m.y), hp: Math.max(0, Math.round(m.hp)), maxHp: m.def.hp,
         dir: m.dir, moving: m.moving, dead: m.state === 'dead', stunned: m.stunUntil > t, level: m.def.level,
+        shielded: m.shieldUntil > t || undefined,
       }));
       const snap: Snapshot = { t, players, monsters: mons };
       p.socket.volatile.emit('snap', snap);
@@ -409,13 +417,14 @@ export class WorldRuntime {
         p.socket?.emit('tutorial', 'fishing');
         return;
       }
-      case 'stairs': {
-        const n = caveFloorOf(p.loc);
-        if (!n || n >= CAVE_FLOOR_COUNT) return;
-        if (!this.w.flags[caveFlag(n + 1)]) {
-          return this.toast(p, LOCATIONS[p.loc].spawns.some(s => MONSTERS[s.kind].boss) ? 'Путь вниз стережёт хозяин этажа' : 'Сначала очистите этаж от врагов');
+      case 'stairs': { // лестница вниз в пещере или ворота в следующий участок лагеря
+        const ch = chainOf(p.loc);
+        if (!ch?.next || !ch.nextFlag) return;
+        if (!this.w.flags[ch.nextFlag]) {
+          if (LOCATIONS[p.loc].spawns.some(s => MONSTERS[s.kind].boss)) return this.toast(p, 'Путь вниз стережёт хозяин этажа');
+          return this.toast(p, ch.chain === 'camp' ? 'Ворота заперты: сначала разгоните охрану участка' : 'Сначала очистите этаж от врагов');
         }
-        const next = caveId(n + 1) as LocId;
+        const next = ch.next as LocId;
         const tm = getMap(next);
         this.moveTo(p, next, tm.arrival.x + (p.slot ? 14 : -14), tm.arrival.y);
         return;
@@ -441,9 +450,92 @@ export class WorldRuntime {
         if (this.w.flags.forge) { p.socket?.emit('open', { ui: 'forge' }); return; }
         return this.say(p, 'Кузнец', [SMITH_LINES.idle[Math.floor(Math.random() * SMITH_LINES.idle.length)]]);
       }
+      case 'garden': {
+        if (!this.w.flags.gardenTools) {
+          return this.toast(p, 'Грядки заросли, а инструментов нет.' + (this.w.flags.unlock_camp ? ' Кузнец говорил, что гоблины свезли их в свой лагерь.' : ''));
+        }
+        const bed = this.w.garden![o.id];
+        if (!bed) { p.socket?.emit('open', { ui: 'garden', bed: o.id }); return; }
+        const crop = CROPS[bed.crop];
+        if (bed.stage >= crop.stages) return this.harvest(p, o.id);
+        if (bed.watered) return this.toast(p, `${crop.name} растёт (${bed.stage}/${crop.stages}), сегодня уже полито`);
+        bed.watered = true;
+        this.fx({ type: 'garden', id: o.id, what: 'water' }, p.loc);
+        this.toast(p, `Полито. Политое растёт вдвое быстрее (${crop.name}: ${bed.stage}/${crop.stages})`);
+        this.sendWorld();
+        return;
+      }
+      case 'supplies': {
+        if (this.w.flags.gardenTools) return this.toast(p, CAMP_LINES.empty);
+        if (this.aggressiveAlive(p.loc) > 0) return this.toast(p, CAMP_LINES.guarded);
+        this.w.flags.gardenTools = true;
+        // семена каждому герою, в том числе тому, кто сейчас не в игре (его вещи лежат в сохранении)
+        for (const s of [0, 1]) {
+          const q = this.players.get(s);
+          const inv = q ? q.inventory : this.wf.save!.players[s]?.inventory;
+          if (!inv) continue;
+          for (const [item, n] of Object.entries(CAMP_SEEDS)) inv[item as ItemId] = (inv[item as ItemId] ?? 0) + n!;
+          if (q) { this.fx({ type: 'loot', slot: s, text: 'Садовые инструменты и семена' }, q.loc); this.sendMe(q); }
+        }
+        for (const q of this.players.values()) if (q.loc === p.loc) this.say(q, 'Склад гоблинов', CAMP_LINES.supplies);
+        this.questEvent({ type: 'interact', target: 'supplies' });
+        this.sendWorld();
+        return;
+      }
+      case 'crypt': {
+        const id = o.id as LocId;
+        if (id === 'crypt3' && !(this.w.flags.crypt1_read && this.w.flags.crypt2_read)) return this.say(p, 'Склеп', CRYPT_LINES.locked);
+        const tm = getMap(id);
+        this.moveTo(p, id, tm.arrival.x + (p.slot ? 14 : -14), tm.arrival.y);
+        return;
+      }
+      case 'tomb': {
+        if (this.aggressiveAlive(p.loc) > 0) return this.toast(p, CRYPT_LINES.guarded[0]);
+        for (const q of this.players.values()) if (q.loc === p.loc) this.say(q, 'Надпись', CRYPT_LINES[p.loc] ?? []);
+        const f = `${p.loc}_read`;
+        if (!this.w.flags[f]) {
+          this.w.flags[f] = true;
+          if (this.w.flags.crypt1_read && this.w.flags.crypt2_read) this.toastAll('Где-то на кладбище с грохотом сдвинулась плита склепа рыцаря');
+          this.questEvent({ type: 'flag', flag: f });
+          this.sendWorld();
+        }
+        return;
+      }
       default:
         return;
     }
+  }
+
+  /** Посадить на пустую грядку: нужны садовые инструменты и семя. */
+  onPlant(slot: number, bedId: string, crop: CropId) {
+    const p = this.players.get(slot);
+    if (!p || p.pose === 'downed' || typeof crop !== 'string' || !Object.hasOwn(CROPS, crop)) return;
+    const o = this.objOf(p, String(bedId));
+    if (!o || o.kind !== 'garden') return this.toast(p, 'Подойдите к грядке');
+    if (!this.w.flags.gardenTools || this.w.garden![o.id]) return;
+    const seed = CROPS[crop].seed;
+    if (!(p.inventory[seed] ?? 0)) return this.toast(p, `Нет: ${ITEMS[seed].name.toLowerCase()}`);
+    this.take(p.inventory, seed, 1);
+    this.w.garden![o.id] = { crop, stage: 0, watered: false };
+    this.fx({ type: 'garden', id: o.id, what: 'plant', text: CROPS[crop].name }, p.loc);
+    this.touch();
+    this.sendMe(p);
+    this.questEvent({ type: 'interact', target: 'garden' });
+    this.sendWorld();
+  }
+
+  private harvest(p: PState, bedId: string) {
+    const bed = this.w.garden![bedId];
+    const crop = CROPS[bed.crop];
+    const n = crop.yield[0] + Math.floor(Math.random() * (crop.yield[1] - crop.yield[0] + 1));
+    p.inventory[crop.item] = (p.inventory[crop.item] ?? 0) + n;
+    p.inventory[crop.seed] = (p.inventory[crop.seed] ?? 0) + 1; // семя на следующую посадку
+    delete this.w.garden![bedId];
+    this.journal.veggies += n;
+    this.fx({ type: 'garden', id: bedId, what: 'harvest', text: `${ITEMS[crop.item].icon} ${crop.name} x${n}` }, p.loc);
+    this.touch();
+    this.sendMe(p);
+    this.sendWorld();
   }
 
   /** Самая высокая ступень, до которой кузница может улучшить снаряжение сейчас. */
@@ -490,7 +582,15 @@ export class WorldRuntime {
       this.moveTo(p, 'village', vm.arrival.x + (p.slot ? 14 : -14), vm.arrival.y);
       return;
     }
-    if (!WORLD_LOCS.includes(loc) || loc === p.loc) return;
+    const parent = LOCATIONS[p.loc].parent;
+    if (parent) { // из склепа - наверх, к его двери
+      const pm = getMap(parent);
+      const door = pm.objects.find(o => o.id === p.loc)!;
+      const pt = approachPoint(pm, door, door.x, door.y + TILE * 2);
+      this.moveTo(p, parent, pt.x, pt.y);
+      return;
+    }
+    if (!WORLD_LOCS.includes(loc) || loc === p.loc || LOCATIONS[loc].parent) return;
     const flag = LOCATIONS[loc].unlockFlag;
     if (flag && !this.w.flags[flag]) return this.toast(p, 'Это место ещё не открыто');
     const tm = getMap(loc);
@@ -779,11 +879,13 @@ export class WorldRuntime {
         return done(`снаряжение, ступень ${tier}`);
       }
       case 'spawn': {
-        const kind = String(arg) as MonsterKind;
+        const [kindS, off] = String(arg).split('@'); // волк или волк@230,0 - смещение от героя
+        const kind = kindS as MonsterKind;
         if (!(kind in MONSTERS)) return this.toast(p, '[dev] нет такого монстра');
         const m = getMap(p.loc);
         let x = p.x + 80, y = p.y;
-        if (circleBlocked(m, x, y, 10)) { x = p.x; y = p.y + 60; }
+        if (off) { const [dx, dy] = off.split(',').map(Number); x = p.x + (dx || 0); y = p.y + (dy || 0); }
+        else if (circleBlocked(m, x, y, 10)) { x = p.x; y = p.y + 60; }
         const mon = this.makeMon(kind, p.loc, x, y);
         if (!this.monsters.has(p.loc)) this.monsters.set(p.loc, []);
         this.monsters.get(p.loc)!.push(mon);
@@ -805,7 +907,7 @@ export class WorldRuntime {
       }
       case 'unlockAll':
         for (const l of Object.values(LOCATIONS)) if (l.unlockFlag) this.w.flags[l.unlockFlag] = true;
-        this.w.flags.unlock_cave = true;
+        this.w.flags.unlock_cave = true; this.w.flags.unlock_camp = true;
         return done('все территории открыты');
       case 'village': {
         const st = String(arg);
@@ -853,6 +955,11 @@ export class WorldRuntime {
 
   private endDay() {
     this.w.day++;
+    // огород: за ночь +1 стадия, политое +2; не погибает, сколько бы дней ни прошло
+    for (const bed of Object.values(this.w.garden!)) {
+      bed.stage = Math.min(CROPS[bed.crop].stages, bed.stage + (bed.watered ? 2 : 1));
+      bed.watered = false;
+    }
     for (const loc of WORLD_LOCS) this.respawn(loc, false);
     this.questEvent({ type: 'sleep' });
     for (const p of this.players.values()) {
@@ -917,7 +1024,7 @@ export class WorldRuntime {
         if (st.tag === ev.tag) { this.w.quest!.counter++; done = this.w.quest!.counter >= this.countTag(st.tag); }
         break;
       case 'chest': done = true; break;
-      case 'visit': done = st.loc === ev.loc || (st.loc === 'cave' && !!ev.loc && caveFloorOf(ev.loc) > 0); break;
+      case 'visit': done = st.loc === ev.loc || (!!ev.loc && chainOf(ev.loc)?.chain === st.loc); break;
       case 'clear': done = st.loc === ev.loc; break;
       case 'flag': done = st.flag === ev.flag; break;
       case 'sleep': done = true; break;
@@ -953,7 +1060,7 @@ export class WorldRuntime {
     if (!st) return;
     let ok = false;
     if (st.type === 'flag') ok = !!this.w.flags[st.flag];
-    if (st.type === 'visit') ok = [...this.players.values()].some(p => p.loc === st.loc || (st.loc === 'cave' && caveFloorOf(p.loc) > 0));
+    if (st.type === 'visit') ok = [...this.players.values()].some(p => p.loc === st.loc || chainOf(p.loc)?.chain === st.loc);
     if (st.type === 'clear') ok = (this.monsters.get(st.loc)?.length ?? 0) > 0 && this.aggressiveAlive(st.loc) === 0;
     if (st.type === 'chest') ok = this.w.objState.chestKnight === 'opened' || this.w.objState.chestMage === 'opened';
     if (ok) this.advance();
@@ -973,6 +1080,7 @@ export class WorldRuntime {
       wanderAt: Date.now() + rand(500, 4000), goal: null, path: [], pathAt: 0, fleeUntil: 0, tiredUntil: 0,
       dir: Math.floor(Math.random() * 4), moving: false,
       summoned, cast: null, engagedAt: 0, nextSlam: 0, nextAoe: 0, nextSummon: 0, enraged: false,
+      shieldUntil: 0, nextShield: 0,
     };
   }
 
@@ -1040,20 +1148,36 @@ export class WorldRuntime {
   }
 
   private hitMonster(p: PState, mon: Mon, mult: number, kind: 'melee' | 'fireball' | 'bash') {
+    const fire = kind === 'fireball';
+    const r = mon.def.resist;
+    if (r) mult *= (fire ? r.fire : r.melee) ?? 1; // скелеты плохо горят, призраков плохо берёт оружие
+    if (mon.shieldUntil > Date.now()) { // паутинный щит: огонь сжигает, оружие вязнет
+      if (fire) { mon.shieldUntil = 0; this.fx({ type: 'shield', target: mon.id, on: false }, mon.loc); }
+      else mult *= mon.def.boss?.shield?.melee ?? 1;
+    }
     const dmg = this.damage(this.stats(p).atk, mult, mon.def.def);
     mon.hp -= dmg;
     mon.threat[p.slot] += dmg * (p.cls === 'knight' ? 2 : 1);
     this.fx({ type: 'hit', target: mon.id, amount: dmg, from: pid(p.slot), kind }, p.loc);
     if (mon.hp <= 0) { this.killMonster(mon, p); return; }
     if (mon.def.aggressive) {
-      if (mon.state !== 'chase') { mon.state = 'chase'; mon.path = []; }
+      if (mon.state !== 'chase') { mon.state = 'chase'; mon.path = []; this.alertPack(mon, p.slot); }
     } else {
       mon.state = 'flee'; mon.fleeUntil = Date.now() + 2600;
     }
   }
 
+  /** Стая: на героя идут все такие же звери рядом. */
+  private alertPack(mon: Mon, slot: number) {
+    if (!mon.def.pack) return;
+    for (const o of this.monsters.get(mon.loc) ?? []) {
+      if (o === mon || !o.def.pack || o.state !== 'idle' || dist(o.x, o.y, mon.x, mon.y) > 260) continue;
+      o.state = 'chase'; o.target = slot; o.threat[slot] += 1; o.path = [];
+    }
+  }
+
   private killMonster(mon: Mon, killer: PState) {
-    mon.state = 'dead'; mon.hp = 0; mon.moving = false; mon.cast = null;
+    mon.state = 'dead'; mon.hp = 0; mon.moving = false; mon.cast = null; mon.shieldUntil = 0;
     this.fx({ type: 'kill', target: mon.id }, mon.loc);
     this.journal.kills++;
     this.touch();
@@ -1088,17 +1212,18 @@ export class WorldRuntime {
     this.sendWorld();
   }
 
-  /** Этаж пещеры пройден: на этаже с боссом - босс побеждён, на обычном - не осталось врагов. Открывает следующий. */
+  /** Этаж пещеры или участок лагеря пройден: с боссом - босс побеждён, иначе не осталось врагов. Открывает следующий. */
   private checkFloorCleared(loc: LocId) {
-    const n = caveFloorOf(loc);
-    if (!n || n >= CAVE_FLOOR_COUNT || this.w.flags[caveFlag(n + 1)]) return;
+    const ch = chainOf(loc);
+    if (!ch?.nextFlag || this.w.flags[ch.nextFlag]) return;
     const bossKind = LOCATIONS[loc].spawns.find(s => MONSTERS[s.kind].boss)?.kind;
     const done = bossKind ? !!this.w.flags[MONSTERS[bossKind].boss!.flag] : this.aggressiveAlive(loc) === 0;
     if (!done) return;
-    this.w.flags[caveFlag(n + 1)] = true;
+    this.w.flags[ch.nextFlag] = true;
     this.touch();
-    for (const p of this.players.values()) if (p.loc === loc) this.toast(p, `Путь вниз свободен: открыт этаж ${n + 1}`);
-    this.questEvent({ type: 'flag', flag: caveFlag(n + 1) });
+    const text = ch.chain === 'cave' ? `Путь вниз свободен: открыт этаж ${ch.n + 1}` : 'Охрана разбита: ворота в следующий участок лагеря открыты';
+    for (const p of this.players.values()) if (p.loc === loc) this.toast(p, text);
+    this.questEvent({ type: 'flag', flag: ch.nextFlag });
   }
 
   private grantXp(p: PState, amount: number) {
@@ -1124,6 +1249,11 @@ export class WorldRuntime {
     this.cancelRevive(p); // удар сбивает подъём напарника
     this.fx({ type: 'hit', target: pid(p.slot), amount: dmg, from: mon.id, kind: 'monster' }, p.loc);
     if (p.pose === 'sit' || p.pose === 'fish') { p.pose = 'idle'; p.fishing = null; }
+    if (mon.def.slow) { // паутина: герой медленнее на несколько секунд
+      p.slowUntil = Date.now() + mon.def.slow.ms; p.slowMult = mon.def.slow.mult;
+      this.fx({ type: 'slowed', slot: p.slot, ms: mon.def.slow.ms }, p.loc);
+      this.sendMe(p);
+    }
     if (p.hp <= 0) {
       p.hp = 0; p.pose = 'downed'; p.downedAt = Date.now(); p.attackTarget = null; p.moving = false; p.anchor = null;
       this.toastAll(`${p.name} без сознания!`);
@@ -1188,7 +1318,7 @@ export class WorldRuntime {
           const d = dist(p.x, p.y, mon.x, mon.y);
           if (d < bd) { bd = d; best = p; }
         }
-        if (best) { mon.state = 'chase'; mon.target = best.slot; mon.threat[best.slot] += 1; mon.path = []; }
+        if (best) { mon.state = 'chase'; mon.target = best.slot; mon.threat[best.slot] += 1; mon.path = []; this.alertPack(mon, best.slot); }
         else this.wander(mon, m, dt, now);
         continue;
       }
@@ -1247,7 +1377,7 @@ export class WorldRuntime {
   /** Монстр вернулся домой или бой сброшен: полное здоровье, у босса заново все таймеры, призванные уходят. */
   private resetMon(mon: Mon) {
     mon.state = 'idle'; mon.hp = mon.def.hp; mon.threat = [0, 0]; mon.target = null; mon.cast = null;
-    mon.engagedAt = 0; mon.enraged = false; mon.path = []; mon.moving = false;
+    mon.engagedAt = 0; mon.enraged = false; mon.path = []; mon.moving = false; mon.shieldUntil = 0;
     if (mon.def.boss) {
       mon.x = mon.homeX; mon.y = mon.homeY;
       const list = this.monsters.get(mon.loc) ?? [];
@@ -1266,6 +1396,7 @@ export class WorldRuntime {
       if (b.slam) mon.nextSlam = now + b.slam.every * 0.6;
       if (b.aoe) mon.nextAoe = now + b.aoe.every * 0.8;
       if (b.summon) mon.nextSummon = now + b.summon.every * 0.5;
+      if (b.shield) mon.nextShield = now + b.shield.every * 0.5;
     }
     if (mon.cast) {
       mon.moving = false;
@@ -1286,6 +1417,11 @@ export class WorldRuntime {
       this.fx({ type: 'enrage', target: mon.id }, mon.loc);
     }
     const k = mon.enraged ? b.enrage?.cd ?? 1 : 1;
+    if (b.shield && now >= mon.nextShield && mon.shieldUntil <= now) {
+      mon.nextShield = now + b.shield.every * k;
+      mon.shieldUntil = now + b.shield.ms;
+      this.fx({ type: 'shield', target: mon.id, on: true }, mon.loc);
+    }
     if (b.summon && now >= mon.nextSummon) {
       mon.nextSummon = now + b.summon.every * k;
       const list = this.monsters.get(mon.loc)!;
@@ -1441,7 +1577,7 @@ export function iceServers(): RTCIceServer[] {
 /** Новое сохранение при старте мира. */
 export function initialSave(members: { slot: number; name: string; cls: 'knight' | 'mage'; gender: 'm' | 'f' }[]): WorldSave {
   return {
-    version: SAVE_VERSION, stats: emptyStats(Date.now()), trophies: [],
+    version: SAVE_VERSION, stats: emptyStats(Date.now()), trophies: [], garden: {},
     day: 1, flags: {}, quest: { id: 'prologue', step: 0, counter: 0 }, questsDone: [], objState: {}, sharedChest: {},
     players: members.sort((a, b) => a.slot - b.slot).map(m => ({
       slot: m.slot, name: m.name, cls: m.cls, gender: m.gender, level: 1, xp: 0, hp: CLASSES[m.cls].hp,

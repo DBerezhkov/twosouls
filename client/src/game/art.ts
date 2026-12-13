@@ -28,7 +28,8 @@ export type ObjArt =
   | 'material0' | 'material1' | 'material2' | 'gateBroken' | 'gateFixed' | 'bed0' | 'bed1'
   | 'sharedChest' | 'table' | 'plant' | 'houseBroken' | 'houseFixed' | 'hut'
   | 'fenceH' | 'fenceV' | 'fenceHBroken' | 'fenceVBroken'
-  | 'stalagmite' | 'crystal' | 'torch' | 'support' | 'cart' | 'stairs' | 'cage' | 'cageOpen';
+  | 'stalagmite' | 'crystal' | 'torch' | 'support' | 'cart' | 'stairs' | 'cage' | 'cageOpen'
+  | 'tent' | 'barrel' | 'crate' | 'bonfire' | 'grave' | 'deadTree' | 'web' | 'campGate' | 'supplies' | 'cryptDoor' | 'tomb';
 
 /** Размер текстуры и точка привязки (низ по центру = основание объекта). */
 export const OBJ_SIZE: Record<ObjArt, [number, number]> = {
@@ -39,6 +40,8 @@ export const OBJ_SIZE: Record<ObjArt, [number, number]> = {
   hut: [136, 150], fenceH: [32, 26], fenceV: [12, 34], fenceHBroken: [32, 26], fenceVBroken: [12, 34],
   stalagmite: [30, 44], crystal: [30, 40], torch: [16, 40], support: [34, 52], cart: [40, 30], stairs: [40, 34],
   cage: [72, 76], cageOpen: [72, 76],
+  tent: [56, 46], barrel: [22, 28], crate: [30, 28], bonfire: [36, 30], grave: [24, 32], deadTree: [50, 70], web: [32, 32],
+  campGate: [64, 60], supplies: [54, 40], cryptDoor: [70, 72], tomb: [44, 34],
 };
 
 export function drawObject(p: Painter, art: ObjArt) {
@@ -119,6 +122,78 @@ export function drawObject(p: Painter, art: ObjArt) {
       }
       break;
     }
+    // ---- версия 0.3: лагерь, лес, кладбище (временная графика) ----
+    case 'tent':
+      p.ellipse(cx, by - 3, 54, 10, 0x000000, 0.3);
+      p.poly([cx - 26, by - 4, cx, by - 44, cx + 26, by - 4], 0x8a6a40);
+      p.poly([cx - 6, by - 4, cx, by - 26, cx + 6, by - 4], 0x2a1e12);
+      p.line(cx, by - 44, cx - 26, by - 4, 2, 0x5a4428); p.line(cx, by - 44, cx + 26, by - 4, 2, 0x5a4428);
+      p.rect(cx - 18, by - 22, 8, 4, 0x6a8a50); // заплатка
+      break;
+    case 'barrel':
+      p.ellipse(cx, by - 2, 20, 6, 0x000000, 0.3);
+      p.rect(cx - 9, by - 26, 18, 24, 0x7a4e26);
+      p.rect(cx - 9, by - 22, 18, 2, 0x3a3a3a); p.rect(cx - 9, by - 9, 18, 2, 0x3a3a3a);
+      p.ellipse(cx, by - 26, 18, 6, 0x9a6a3a);
+      break;
+    case 'crate':
+      p.ellipse(cx, by - 2, 28, 6, 0x000000, 0.3);
+      p.rect(cx - 13, by - 24, 26, 22, 0xa07440);
+      p.line(cx - 13, by - 24, cx + 13, by - 2, 2, 0x6a4a24); p.line(cx + 13, by - 24, cx - 13, by - 2, 2, 0x6a4a24);
+      p.rect(cx - 13, by - 24, 26, 3, 0xc09050);
+      break;
+    case 'bonfire':
+      p.ellipse(cx, by - 6, 34, 12, 0x4a4a4a);
+      p.ellipse(cx, by - 7, 24, 8, 0x2a1a10);
+      p.poly([cx - 8, by - 8, cx, by - 28, cx + 8, by - 8], 0xff8a20);
+      p.poly([cx - 4, by - 8, cx, by - 20, cx + 4, by - 8], 0xffe060);
+      break;
+    case 'grave':
+      p.ellipse(cx, by - 2, 22, 6, 0x000000, 0.3);
+      p.rect(cx - 8, by - 26, 16, 24, 0x8a8a90);
+      p.ellipse(cx, by - 26, 16, 10, 0x8a8a90);
+      p.rect(cx - 1, by - 24, 2, 10, 0x5a5a60); p.rect(cx - 4, by - 21, 8, 2, 0x5a5a60);
+      p.rect(cx - 10, by - 4, 20, 3, 0x4a5a3a);
+      break;
+    case 'deadTree':
+      p.ellipse(cx, by - 3, 30, 8, 0x000000, 0.3);
+      p.rect(cx - 4, by - 50, 8, 48, 0x4a3a2e);
+      p.line(cx, by - 40, cx - 18, by - 58, 3, 0x4a3a2e); p.line(cx, by - 34, cx + 20, by - 52, 3, 0x4a3a2e);
+      p.line(cx - 10, by - 49, cx - 20, by - 50, 2, 0x4a3a2e); p.line(cx + 12, by - 44, cx + 16, by - 64, 2, 0x4a3a2e);
+      break;
+    case 'web':
+      for (let i = 0; i < 4; i++) p.line(cx - 15 + i * 2, 2 + i * 7, cx + 15 - i * 2, by - 2 - i * 7, 1, 0xe8e8f0, 0.6);
+      p.line(cx, 1, cx, by - 1, 1, 0xe8e8f0, 0.6); p.line(1, by / 2, w - 1, by / 2, 1, 0xe8e8f0, 0.6);
+      for (const r of [5, 10, 14]) { p.ellipse(cx, by / 2, r * 2, r * 2, 0xe8e8f0, 0.12); }
+      break;
+    case 'campGate':
+      p.rect(cx - 30, by - 58, 8, 56, 0x6a4a24); p.rect(cx + 22, by - 58, 8, 56, 0x6a4a24);
+      p.rect(cx - 30, by - 58, 60, 7, 0x7a5a2e);
+      for (let i = 0; i < 6; i++) p.rect(cx - 21 + i * 7.3, by - 48, 5, 44, 0x8a6236);
+      p.rect(cx - 22, by - 30, 44, 4, 0x5a3a1a);
+      p.poly([cx - 6, by - 58, cx, by - 66, cx + 6, by - 58], 0xc04030);
+      break;
+    case 'supplies':
+      p.ellipse(cx, by - 3, 52, 10, 0x000000, 0.3);
+      p.rect(cx - 24, by - 22, 22, 20, 0xa07440); p.rect(cx + 2, by - 18, 20, 16, 0x8a6a40);
+      p.rect(cx - 14, by - 36, 20, 14, 0xb08450);
+      p.line(cx + 14, by - 2, cx + 22, by - 38, 2, 0x6a4a24); p.rect(cx + 16, by - 40, 10, 4, 0x9a9aa4); // грабли
+      p.ellipse(cx - 20, by - 4, 10, 6, 0xd8c090); // мешочек с семенами
+      break;
+    case 'cryptDoor':
+      p.ellipse(cx, by - 3, 68, 12, 0x000000, 0.35);
+      p.rect(cx - 32, by - 54, 64, 52, 0x6a6a72);
+      p.poly([cx - 36, by - 54, cx, by - 70, cx + 36, by - 54], 0x55555c);
+      p.rect(cx - 12, by - 40, 24, 38, 0x1a1a20);
+      p.ellipse(cx, by - 40, 24, 14, 0x1a1a20);
+      p.rect(cx - 2, by - 66, 4, 10, 0x9a9aa4); p.rect(cx - 5, by - 63, 10, 3, 0x9a9aa4);
+      break;
+    case 'tomb':
+      p.ellipse(cx, by - 3, 42, 10, 0x000000, 0.35);
+      p.rect(cx - 20, by - 22, 40, 20, 0x7a7a82);
+      p.rect(cx - 22, by - 26, 44, 6, 0x9a9aa2);
+      p.rect(cx - 12, by - 18, 24, 2, 0x4a4a52); p.rect(cx - 10, by - 13, 20, 2, 0x4a4a52);
+      break;
     case 'sign':
       p.rect(cx - 2, by - 30, 4, 30, 0x6b4423);
       p.rect(cx - 14, by - 32, 28, 13, 0x9c6b3f);
@@ -274,7 +349,7 @@ function drawHut(p: Painter, w: number, h: number) {
 // ---------- земля ----------
 
 /** Цвета этажа пещеры: пол, стена, подсветка (LocationDef.theme). */
-export interface GroundTheme { floor: number; wall: number; accent: number }
+export interface GroundTheme { floor: number; wall: number; accent: number; outdoor?: boolean }
 
 const shade = (c: number, k: number) => {
   const f = (v: number) => Math.max(0, Math.min(255, Math.round(v * k)));
@@ -284,6 +359,12 @@ const shade = (c: number, k: number) => {
 function caveTile(p: Painter, ch: string, x: number, y: number, r: (s: number) => number, nb: (dx: number, dy: number) => string, th: GroundTheme) {
   const T = 32;
   const solid = (c: string) => c === 'X';
+  if (ch === 'X' && th.outdoor) { // чаща: тёмная листва кронами
+    p.rect(x, y, T, T, th.wall);
+    for (let i = 0; i < 3; i++) p.circle(x + 6 + r(3 + i) * 20, y + 6 + r(6 + i) * 20, 8 + r(9 + i) * 5, shade(th.wall, 1.25 + r(12 + i) * 0.4));
+    if (!solid(nb(0, 1))) p.rect(x, y + T - 6, T, 6, 0x000000, 0.25);
+    return;
+  }
   if (ch === 'X') {
     p.rect(x, y, T, T, th.wall);
     if (!solid(nb(0, 1))) { // край скалы над полом: светлый срез

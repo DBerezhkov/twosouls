@@ -74,8 +74,9 @@ export const EQUIPMENT: Record<SlotId, { name: string; atk: number; def: number 
   robe:   { name: 'Мантия', atk: 0, def: 3 },
 };
 
-export type ItemId = 'meat_raw' | 'meat_cooked' | 'fish_perch' | 'fish_crucian' | 'fish_pike' | 'fish_cooked';
-export type ItemCat = 'raw' | 'food' | 'quest' | 'resource' | 'memento';
+export type ItemId = 'meat_raw' | 'meat_cooked' | 'fish_perch' | 'fish_crucian' | 'fish_pike' | 'fish_cooked'
+  | 'seed_carrot' | 'seed_onion' | 'seed_cabbage' | 'carrot' | 'onion' | 'cabbage' | 'veg_stew';
+export type ItemCat = 'raw' | 'food' | 'quest' | 'resource' | 'memento' | 'seed';
 export const ITEMS: Record<ItemId, { name: string; icon: string; cat: ItemCat; heal?: number }> = {
   meat_raw:     { name: 'Сырое мясо',   icon: '🥩', cat: 'raw' },
   meat_cooked:  { name: 'Жареное мясо', icon: '🍖', cat: 'food', heal: 0.25 },
@@ -83,13 +84,31 @@ export const ITEMS: Record<ItemId, { name: string; icon: string; cat: ItemCat; h
   fish_crucian: { name: 'Карась',       icon: '🐠', cat: 'raw' },
   fish_pike:    { name: 'Щука',         icon: '🐡', cat: 'raw' },
   fish_cooked:  { name: 'Жареная рыба', icon: '🍤', cat: 'food', heal: 0.25 },
+  seed_carrot:  { name: 'Семена моркови', icon: '🌰', cat: 'seed' },
+  seed_onion:   { name: 'Семена лука',    icon: '🌰', cat: 'seed' },
+  seed_cabbage: { name: 'Семена капусты', icon: '🌰', cat: 'seed' },
+  carrot:       { name: 'Морковь',        icon: '🥕', cat: 'raw' },
+  onion:        { name: 'Лук',            icon: '🧅', cat: 'raw' },
+  cabbage:      { name: 'Капуста',        icon: '🥬', cat: 'raw' },
+  veg_stew:     { name: 'Овощное рагу',   icon: '🍲', cat: 'food', heal: 0.4 },
 };
+
+/** Огород: стадий до урожая. За сон растение растёт на 1 стадию, политое - на 2. Не погибает никогда. */
+export type CropId = 'carrot' | 'onion' | 'cabbage';
+export const CROPS: Record<CropId, { name: string; seed: ItemId; item: ItemId; stages: number; yield: [number, number] }> = {
+  carrot:  { name: 'Морковь', seed: 'seed_carrot',  item: 'carrot',  stages: 2, yield: [2, 3] },
+  onion:   { name: 'Лук',     seed: 'seed_onion',   item: 'onion',   stages: 3, yield: [2, 4] },
+  cabbage: { name: 'Капуста', seed: 'seed_cabbage', item: 'cabbage', stages: 4, yield: [2, 3] },
+};
+/** Семена со склада гоблинов (каждому герою). */
+export const CAMP_SEEDS: Partial<Record<ItemId, number>> = { seed_carrot: 3, seed_onion: 2, seed_cabbage: 2 };
 /** Что во что превращается на костре (1 к 1). */
 export const COOK_RECIPES: Partial<Record<ItemId, ItemId>> = {
   meat_raw: 'meat_cooked', fish_perch: 'fish_cooked', fish_crucian: 'fish_cooked', fish_pike: 'fish_cooked',
+  carrot: 'veg_stew', onion: 'veg_stew', cabbage: 'veg_stew',
 };
 /** Порядок, в котором быстрая еда (клавиша 3) берёт продукты. */
-export const FOOD_ORDER: ItemId[] = ['meat_cooked', 'fish_cooked'];
+export const FOOD_ORDER: ItemId[] = ['meat_cooked', 'fish_cooked', 'veg_stew'];
 /** Ступень кузницы, доступная по флагу мира: обычная всегда, улучшенная после спасения кузнеца, адская после адской кузницы. */
 export const FORGE_TIERS: { tier: number; flag: string }[] = [{ tier: 1, flag: 'forge' }, { tier: 2, flag: 'hellForge' }];
 
@@ -117,7 +136,10 @@ export const FISH_XP = 1;             // опыт за каждый заброс
 export type MonsterKind =
   | 'rat' | 'deer' | 'slime' | 'crab' | 'goblin'
   | 'bigCrab' | 'caveRat' | 'caveSlime' | 'caveGoblin' | 'bigCaveRat' | 'caveCrab' | 'strongSlime'
-  | 'goblinArcher' | 'goblinGuard' | 'goblinElite' | 'goblinKing';
+  | 'goblinArcher' | 'goblinGuard' | 'goblinElite' | 'goblinKing'
+  | 'goblinWarrior' | 'campArcher' | 'campGuard'
+  | 'wolf' | 'direWolf' | 'spider' | 'spiderling' | 'spiderQueen'
+  | 'skeleton' | 'skeletonWarrior' | 'ghost' | 'risenKnight';
 
 /** Механики босса. Все опасные удары объявляются заранее (windup), область рисуется у обоих игроков. */
 export interface BossDef {
@@ -127,6 +149,8 @@ export interface BossDef {
   aoe?: { every: number; windup: number; radius: number; mult: number };   // удар по кругу вокруг себя
   summon?: { every: number; kind: MonsterKind; count: number; max: number };
   enrage?: { at: number; speed: number; cd: number }; // при здоровье ниже at: множители скорости и отката атаки
+  /** Паутинный щит: ms держится, урон оружием x melee; огненный шар сжигает щит сразу. */
+  shield?: { every: number; ms: number; melee: number };
 }
 
 export interface MonsterDef {
@@ -137,6 +161,12 @@ export interface MonsterDef {
   /** Дальняя атака: снаряд виден, бьёт только при прямой видимости. */
   ranged?: boolean;
   boss?: BossDef;
+  /** Стая: заметил героя один - подходят все такие же в радиусе 260 px. */
+  pack?: boolean;
+  /** Удар замедляет героя: на ms мс скорость x mult. */
+  slow?: { ms: number; mult: number };
+  /** Устойчивость: множитель урона оружием (меч, щит) и огнём (огненный шар). */
+  resist?: { melee?: number; fire?: number };
 }
 export const MONSTERS: Record<MonsterKind, MonsterDef> = {
   rat:   { name: 'Крыса', level: 1, hp: 30, atk: 7, def: 1, speed: 75, xp: 10, meat: 1,
@@ -185,6 +215,52 @@ export const MONSTERS: Record<MonsterKind, MonsterDef> = {
                         aoe: { every: 13000, windup: 1800, radius: 130, mult: 1.5 },
                         summon: { every: 18000, kind: 'caveGoblin', count: 2, max: 3 },
                         enrage: { at: 0.3, speed: 1.3, cd: 0.7 } } },
+
+  // ---- заброшенный лагерь гоблинов (10-12) ----
+  goblinWarrior: { name: 'Гоблин-воин', level: 10, hp: 400, atk: 34, def: 16, speed: 85, xp: 120, meat: 0,
+                aggressive: true, aggroRange: 190, attackRange: 42, attackCd: 1300, leash: 400, radius: 17 },
+  campArcher:  { name: 'Гоблин-стрелок', level: 11, hp: 300, atk: 36, def: 10, speed: 75, xp: 130, meat: 0,
+                aggressive: true, aggroRange: 240, attackRange: 220, attackCd: 2000, leash: 420, radius: 15, ranged: true },
+  campGuard:   { name: 'Гоблин-часовой', level: 12, hp: 560, atk: 42, def: 22, speed: 80, xp: 160, meat: 0,
+                aggressive: true, aggroRange: 190, attackRange: 44, attackCd: 1400, leash: 400, radius: 18 },
+
+  // ---- тёмный лес (12-14) ----
+  wolf:        { name: 'Волк', level: 12, hp: 420, atk: 40, def: 14, speed: 120, xp: 140, meat: 2,
+                aggressive: true, aggroRange: 200, attackRange: 36, attackCd: 1300, leash: 460, radius: 16, pack: true },
+  direWolf:    { name: 'Матёрый волк', level: 13, hp: 600, atk: 48, def: 18, speed: 120, xp: 180, meat: 3,
+                aggressive: true, aggroRange: 210, attackRange: 38, attackCd: 1300, leash: 460, radius: 18, pack: true },
+  spider:      { name: 'Гигантский паук', level: 13, hp: 520, atk: 44, def: 16, speed: 90, xp: 170, meat: 0,
+                aggressive: true, aggroRange: 180, attackRange: 40, attackCd: 1500, leash: 400, radius: 18,
+                slow: { ms: 2500, mult: 0.55 } },
+  spiderling:  { name: 'Паучонок', level: 12, hp: 160, atk: 30, def: 8, speed: 110, xp: 40, meat: 0,
+                aggressive: true, aggroRange: 200, attackRange: 30, attackCd: 1200, leash: 500, radius: 11 },
+  spiderQueen: { name: 'Королева пауков', level: 15, hp: 5200, atk: 52, def: 22, speed: 85, xp: 1500, meat: 0,
+                aggressive: true, aggroRange: 260, attackRange: 50, attackCd: 1600, leash: 900, radius: 28,
+                slow: { ms: 3000, mult: 0.5 },
+                boss: { flag: 'boss_spiderQueen', trophy: 'queenFang',
+                        slam: { every: 9000, windup: 1500, radius: 80, mult: 1.6 },
+                        summon: { every: 16000, kind: 'spiderling', count: 3, max: 5 },
+                        shield: { every: 15000, ms: 7000, melee: 0.25 },
+                        enrage: { at: 0.3, speed: 1.25, cd: 0.75 } } },
+
+  // ---- старое кладбище и склепы (14-16) ----
+  skeleton:    { name: 'Скелет', level: 14, hp: 600, atk: 50, def: 22, speed: 80, xp: 200, meat: 0,
+                aggressive: true, aggroRange: 190, attackRange: 40, attackCd: 1400, leash: 420, radius: 15,
+                resist: { fire: 0.6 } },
+  skeletonWarrior: { name: 'Скелет-воин', level: 15, hp: 800, atk: 58, def: 28, speed: 80, xp: 240, meat: 0,
+                aggressive: true, aggroRange: 190, attackRange: 44, attackCd: 1400, leash: 420, radius: 17,
+                resist: { fire: 0.6 } },
+  ghost:       { name: 'Призрак', level: 15, hp: 560, atk: 54, def: 10, speed: 70, xp: 230, meat: 0,
+                aggressive: true, aggroRange: 200, attackRange: 40, attackCd: 1500, leash: 420, radius: 15,
+                resist: { melee: 0.5 } },
+  risenKnight: { name: 'Восставший рыцарь', level: 17, hp: 8000, atk: 64, def: 30, speed: 80, xp: 2500, meat: 0,
+                aggressive: true, aggroRange: 260, attackRange: 52, attackCd: 1600, leash: 900, radius: 26,
+                resist: { fire: 0.75 },
+                boss: { flag: 'boss_risenKnight', trophy: 'knightHelm',
+                        slam: { every: 7000, windup: 1400, radius: 70, mult: 2.2 },
+                        aoe: { every: 12000, windup: 1800, radius: 140, mult: 1.6 },
+                        summon: { every: 20000, kind: 'skeleton', count: 2, max: 3 },
+                        enrage: { at: 0.3, speed: 1.3, cd: 0.7 } } },
 };
 
 /** Памятные трофеи: появляются в доме, характеристик не дают. */
@@ -192,6 +268,8 @@ export const TROPHIES: Record<string, { name: string; icon: string }> = {
   crabShell:   { name: 'Панцирь большого краба', icon: '🦀' },
   caveRatTail: { name: 'Хвост пещерной крысы', icon: '🪢' },
   goblinCrown: { name: 'Корона Короля гоблинов', icon: '👑' },
+  queenFang:   { name: 'Жвало Королевы пауков', icon: '🕷️' },
+  knightHelm:  { name: 'Шлем Восставшего рыцаря', icon: '🪖' },
 };
 
 export const RECONNECT_GRACE_MS = 60_000;

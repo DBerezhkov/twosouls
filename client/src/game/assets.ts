@@ -24,6 +24,19 @@ export const MONSTER_ART: Record<MonsterKind, MonArt> = {
   goblinGuard: from('goblin', 1.1, 0xa0a8c0),
   goblinElite: from('goblin', 1.2, 0xd09090),
   goblinKing: from('goblin', 2, 0xffd070),
+  // версия 0.3: временная перекраска существующих листов (см. docs/ASSETS.md)
+  goblinWarrior: from('goblin', 1.15, 0xc09070),
+  campArcher: from('goblin', 1, 0x80c0a0),
+  campGuard: from('goblin', 1.25, 0x8890b0),
+  wolf: from('rat', 1.9, 0x9a9aa0),
+  direWolf: from('rat', 2.2, 0x6a6a78),
+  spider: from('crab', 1.2, 0x6a5080),
+  spiderling: from('crab', 0.7, 0x8a70a0),
+  spiderQueen: from('crab', 2.3, 0x9a50c0),
+  skeleton: from('goblin', 1.05, 0xf0ecdc),
+  skeletonWarrior: from('goblin', 1.2, 0xd8d8e8),
+  ghost: from('slime', 1.2, 0xc8e8ff),
+  risenKnight: from('goblin', 2.1, 0x7888a8),
 };
 
 /** Листы монстров для загрузки (ключ текстуры mon_<лист>). */
@@ -33,4 +46,5 @@ export const MONSTER_SHEET_KEYS = Object.keys(MONSTER_SHEETS);
 export const MUSIC: Record<string, string> = {
   village: 'music/village.mp3',
   // forest: 'music/forest.mp3', lake: 'music/lake.mp3', cave: 'music/cave.mp3', boss: 'music/boss.mp3',
+  // camp: 'music/camp.mp3', darkForest: 'music/darkForest.mp3', cemetery: 'music/cemetery.mp3',
 };

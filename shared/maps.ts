@@ -4,7 +4,8 @@ import { LOCATIONS, type LocId, type Rect } from './content.ts';
 
 export type ObjKind =
   | 'trash' | 'material' | 'campfire' | 'sign' | 'house' | 'gate' | 'bed'
-  | 'sharedChest' | 'table' | 'plant' | 'fisherman' | 'fishSpot' | 'houseExit' | 'stairs' | 'cage' | 'smith';
+  | 'sharedChest' | 'table' | 'plant' | 'fisherman' | 'fishSpot' | 'houseExit' | 'stairs' | 'cage' | 'smith'
+  | 'garden' | 'supplies' | 'crypt' | 'tomb';
 
 export interface MapObj {
   id: string;
@@ -33,7 +34,7 @@ export interface ParsedMap {
   building?: Rect; // прямоугольник здания в тайлах (дом в деревне, хижина у озера)
 }
 
-const BLOCK_TILES = new Set(['T', 'R', 'B', '~', 'F', '#', 'X', 'Q', 'I', 'W', 'U']);
+const BLOCK_TILES = new Set(['T', 'R', 'B', '~', 'F', '#', 'X', 'Q', 'I', 'W', 'U', 'Y', 'O', 'H', 'K', 'Z', 'V']);
 
 const OBJ_CHARS: Record<string, { kind: ObjKind; blocks: boolean; id?: string; tag?: string; slot?: number; flag?: string }> = {
   t: { kind: 'trash', blocks: false, tag: 'trash' },
@@ -54,6 +55,13 @@ const OBJ_CHARS: Record<string, { kind: ObjKind; blocks: boolean; id?: string; t
   v: { kind: 'stairs', blocks: false, id: 'stairs' },
   J: { kind: 'cage', blocks: true, id: 'cage' },
   k: { kind: 'smith', blocks: true, id: 'smith', flag: 'smithFreed' },
+  G: { kind: 'garden', blocks: true, tag: 'garden' },
+  u: { kind: 'stairs', blocks: false, id: 'stairs', tag: 'gate' },
+  h: { kind: 'supplies', blocks: true, id: 'supplies' },
+  l: { kind: 'tomb', blocks: true, id: 'tomb' },
+  '1': { kind: 'crypt', blocks: true, id: 'crypt1' },
+  '2': { kind: 'crypt', blocks: true, id: 'crypt2' },
+  '3': { kind: 'crypt', blocks: true, id: 'crypt3' },
 };
 
 const cache = new Map<LocId, ParsedMap>();
@@ -93,6 +101,7 @@ export function getMap(id: LocId): ParsedMap {
         }
       }
       if ('EAPox'.includes(ch)) g = ch === 'x' ? floor : (ch === 'E' || ch === 'A' ? ':' : floor);
+      if (ch === 'w') g = floor; // паутина: украшение на полу
       if (ch === 'E' || ch === 'x') exits[y][x] = true; else exits[y][x] = false;
       if (ch === 'A') arrival = { x: px, y: py };
       if (ch === 'o') doorPoint = { x: px, y: py };

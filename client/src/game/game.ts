@@ -145,7 +145,8 @@ function wire() {
   socket.on('toast', (t: string) => hud?.toast(t));
   socket.on('tutorial', (id: string) => hud?.hint(id));
   socket.on('dialog', (d: { who: string; lines: string[] }) => hud?.dialog(d.who, d.lines));
-  socket.on('open', (d: { ui: string; chest?: Inventory }) => {
+  socket.on('open', (d: { ui: string; chest?: Inventory; bed?: string }) => {
+    if (d.ui === 'garden' && d.bed) hud?.openGarden(d.bed);
     if (d.ui === 'campfire') { hud?.openCampfire(); hud?.hint('cook'); }
     if (d.ui === 'chest') hud?.openChest(d.chest ?? {});
     if (d.ui === 'forge') hud?.openForge();

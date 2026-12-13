@@ -1,5 +1,5 @@
 // Общие типы сохранения и сетевого протокола.
-import type { ClassId, Gender, ItemId, MonsterKind, SlotId } from './config.ts';
+import type { ClassId, CropId, Gender, ItemId, MonsterKind, SlotId } from './config.ts';
 import type { LocId } from './content.ts';
 
 export type Inventory = Partial<Record<ItemId, number>>;
@@ -32,7 +32,10 @@ export interface WorldStats {
 }
 
 /** Текущая версия формата сохранения. Старые сохранения поднимаются migrateSave (server/src/migrate.ts). */
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
+
+/** Грядка огорода: что растёт, сколько стадий набрано, полита ли сегодня. Пустая грядка в garden отсутствует. */
+export interface GardenBed { crop: CropId; stage: number; watered: boolean }
 
 export interface WorldSave {
   version?: number;
@@ -40,6 +43,8 @@ export interface WorldSave {
   trophies?: string[];
   /** Живые монстры по локациям на момент сохранения: без сна они не возрождаются, даже после перезахода. */
   mobs?: Partial<Record<LocId, { k: MonsterKind; x: number; y: number }[]>>;
+  /** Огород: id грядки -> посадка. */
+  garden?: Record<string, GardenBed>;
   day: number;
   flags: Record<string, boolean>;
   quest: QuestState | null;
@@ -97,6 +102,8 @@ export interface PlayerPub {
 export interface MonsterPub {
   id: string; kind: MonsterKind; x: number; y: number; hp: number; maxHp: number;
   dir: number; moving: boolean; dead: boolean; stunned: boolean; level: number;
+  /** Босс под паутинным щитом: оружие почти не берёт, огонь сжигает. */
+  shielded?: boolean;
 }
 
 export interface WorldPub {
@@ -109,6 +116,7 @@ export interface WorldPub {
   monstersLeft: Partial<Record<LocId, number>>;
   stats: WorldStats;
   trophies: string[];
+  garden: Record<string, GardenBed>;
   /** Сервер запущен в режиме разработчика (DEV_MODE=1): клиент показывает панель отладки. */
   dev?: boolean;
 }
@@ -121,6 +129,8 @@ export interface MePriv {
   def: number;
   cooldowns: Record<string, number>; // время готовности (серверное now + мс)
   serverNow: number;
+  /** Замедление паутиной: до какого серверного времени и во сколько раз медленнее. */
+  slow?: { until: number; mult: number };
 }
 
 export interface Snapshot {
@@ -154,7 +164,10 @@ export type Fx =
   | { type: 'upgrade'; slot: number; item: string; tier: number }
   | { type: 'give'; from: number; to: number; text: string }
   | { type: 'reviveStart'; slot: number; by: number; ms: number }
-  | { type: 'reviveCancel'; slot: number };
+  | { type: 'reviveCancel'; slot: number }
+  | { type: 'slowed'; slot: number; ms: number }
+  | { type: 'shield'; target: string; on: boolean }
+  | { type: 'garden'; id: string; what: 'plant' | 'water' | 'harvest'; text?: string };
 
 /** id цели в эффектах: 'p0' / 'p1' для игроков, иначе id монстра. */
 export const pid = (slot: number) => `p${slot}`;

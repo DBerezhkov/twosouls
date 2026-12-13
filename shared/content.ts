@@ -1,9 +1,10 @@
 // Контент мира: карты, объекты, задания. Логика движка сюда не лезет.
 import type { MonsterKind } from './config.ts';
-import { CAVE_FLOORS, caveFlag, generateCave } from './caves.ts';
+import { CAVE_FLOORS, caveFlag, generateArea, generateCave } from './caves.ts';
+import { campFlag, REGIONS, type RegionId } from './regions.ts';
 
 export type CaveFloorId = `cave${2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10}`;
-export type LocId = 'edge' | 'village' | 'house' | 'forest' | 'lake' | 'cave' | CaveFloorId;
+export type LocId = 'edge' | 'village' | 'house' | 'forest' | 'lake' | 'cave' | CaveFloorId | RegionId;
 
 /*
  Легенда карт:
@@ -12,11 +13,15 @@ export type LocId = 'edge' | 'village' | 'house' | 'forest' | 'lake' | 'cave' | 
   E туманный переход на карту мира   A точка прихода с карты мира
   P старт новой игры   o точка у двери   x выход из дома в деревню
   Объекты: t мусор  m стройматериал  C костёр  S указатель  D дверь дома  g калитка
-           b кровать игрока 1  n кровать игрока 2  K сундук рыцаря  M сундук волшебника
+           b кровать игрока 1  n кровать игрока 2
            c общий сундук  L стол  p растение в горшке  N рыбак  f место рыбалки (берег)
            q место рыбалки (причал)   v лестница вниз (пещера)   J клетка с кузнецом
-           k кузнец у кузницы (виден после спасения)
+           k кузнец у кузницы (виден после спасения)   G грядка огорода
+           u ворота в следующий участок лагеря   h склад гоблинов   l надгробие в склепе
+           1 2 3 двери склепов на кладбище
   Пещера (временная графика): Q кристалл  I факел  W деревянная опора  U вагонетка (все непроходимы)
+  Лагерь, лес, кладбище: Y палатка  O бочка  H ящики  K костёр гоблинов  Z могила  V мёртвое дерево (непроходимы)
+           w паутина (проходима, украшение)
 */
 
 export interface Rect { x: number; y: number; w: number; h: number }
@@ -39,8 +44,12 @@ export interface LocationDef {
   unlockFlag?: string;
   /** Рекомендуемый уровень (для карты мира и выбора этажа). */
   lvl?: string;
-  /** Цвета временной графики (этажи пещеры без картинок). */
-  theme?: { floor: number; wall: number; accent: number };
+  /** Цвета временной графики (области без картинок). outdoor: стены рисуются чащей, а не скалой. */
+  theme?: { floor: number; wall: number; accent: number; outdoor?: boolean };
+  /** Склеп: выход ведёт к своей двери на этой локации, на карте мира места нет. */
+  parent?: LocId;
+  /** Полумрак: затемнение экрана, 0-1. */
+  dark?: number;
   /** Ключ фоновой музыки из MUSIC (client/public/assets/music). Нет файла - тишина. */
   music?: string;
 }
@@ -100,10 +109,10 @@ export const LOCATIONS: Record<LocId, LocationDef> = <Record<LocId, LocationDef>
       'X.....m...t....XXX....XXX...............',
       'X.X.X..........XXXXXXXXXX...............',
       'X.XXXXXXXXXXX.....XCXX.........k.....t..',
-      'X.XXXXXXXXXXX.....XXXX.........t........',
+      'X.XXXGXXXGXXX.....XXXX.........t........',
       'X.XXXXXXXXXXX.....XXXX....m.............',
       'X...XXXXXXXXX.t....................XXXXX',
-      'X...XXXXXXXXX.......P..t...........XXXXX',
+      'X...XXXGXXXXX.......P..t...........XXXXX',
       'X...XXXXXXXXX...................m..XXXXX',
       'XX..............X.......X..........XXXXX',
       'XXXXX........t..X.......X.t...........XX',
@@ -267,6 +276,15 @@ for (const f of CAVE_FLOORS) {
   };
 }
 
+// Области версии 0.3: лагерь, тёмный лес, кладбище, склепы (shared/regions.ts).
+for (const r of REGIONS) {
+  const gen = generateArea(r, r.name);
+  LOCATIONS[r.id] = {
+    id: r.id, name: r.name, indoor: false, respawn: 'daily', map: gen.map, spawns: gen.spawns,
+    unlockFlag: r.unlockFlag, lvl: r.lvl, theme: r.theme, music: r.music, parent: r.parent, dark: r.dark,
+  };
+}
+
 /** Точки на карте мира. Новые места добавляются сюда. */
 // Карта мира - картинки Димы (assets/world/*.jpg), показываем ту, где видны все открытые места.
 export const WORLD_MAP_IMAGES: { img: string; flag?: string }[] = [
@@ -275,12 +293,17 @@ export const WORLD_MAP_IMAGES: { img: string; flag?: string }[] = [
   { img: 'world/map_1_forest' },
 ];
 /** Места на карте: x, y - подпись места на картинке, в процентах. */
-export interface MapNode { id: string; name: string; x: number; y: number; loc: LocId; unlockFlag?: string; lvl?: string }
+export interface MapNode { id: string; name: string; x: number; y: number; loc: LocId; unlockFlag?: string; lvl?: string;
+  /** Подписи нет на картинке карты: клиент пишет название сам (пока нет новой картинки карты). */
+  label?: boolean }
 export const WORLD_MAP: MapNode[] = [
   { id: 'village', name: 'Деревня', x: 40.9, y: 57.7, loc: 'village', lvl: '1' },
   { id: 'forest', name: 'Лесная поляна', x: 26.8, y: 39.9, loc: 'forest', unlockFlag: 'unlock_forest', lvl: '1-3' },
   { id: 'lake', name: 'Тихое озеро', x: 57.6, y: 34.7, loc: 'lake', unlockFlag: 'unlock_lake', lvl: '2-4' },
   { id: 'cave', name: 'Пещера', x: 67.7, y: 51.4, loc: 'cave', unlockFlag: 'unlock_cave', lvl: '3-10' },
+  { id: 'camp', name: 'Лагерь гоблинов', x: 82, y: 30, loc: 'camp', unlockFlag: 'unlock_camp', lvl: '10-12', label: true },
+  { id: 'darkForest', name: 'Тёмный лес', x: 13, y: 24, loc: 'darkForest', unlockFlag: 'unlock_darkForest', lvl: '12-14', label: true },
+  { id: 'cemetery', name: 'Старое кладбище', x: 64, y: 80, loc: 'cemetery', unlockFlag: 'unlock_cemetery', lvl: '14-16', label: true },
 ];
 
 // ---------- Задания ----------
@@ -358,9 +381,65 @@ export const QUESTS: QuestDef[] = [
       { type: 'interact', target: 'smith', text: 'Навестите кузнеца в деревне' },
     ],
     rewardXp: 400,
-    onComplete: { setFlags: ['forge'], message: 'Кузнец обжился в деревне и открыл кузницу! Теперь он может улучшить ваше снаряжение.' },
+    onComplete: { setFlags: ['forge', 'unlock_camp', campFlag(1)], next: 'camp',
+      message: 'Кузнец обжился в деревне и открыл кузницу! Теперь он может улучшить ваше снаряжение. На карте мира появился лагерь гоблинов.' },
+  },
+  {
+    id: 'camp',
+    title: 'Миссия 4. Заброшенный лагерь',
+    intro: 'Кузнец вспомнил: гоблины растащили всё, что было в деревне, и свезли в свой старый лагерь за пещерой. ' +
+      'Там должны быть садовые инструменты и семена. Без них огород у дома так и останется заросшим.',
+    steps: [
+      { type: 'visit', loc: 'camp', text: 'Отправьтесь в заброшенный лагерь гоблинов' },
+      { type: 'flag', flag: campFlag(2), text: 'Очистите внешний частокол, чтобы открыть ворота' },
+      { type: 'flag', flag: campFlag(3), text: 'Пробейтесь через палаточный двор к складу' },
+      { type: 'interact', target: 'supplies', text: 'Обыщите склад вождя' },
+      { type: 'interact', target: 'garden', text: 'Посадите семена на огороде в деревне' },
+    ],
+    rewardXp: 800,
+    onComplete: { setFlags: ['unlock_darkForest'], next: 'darkForest',
+      message: 'Огород снова растит урожай! Из лагеря видна тропа на запад: на карте мира появился Тёмный лес.' },
+  },
+  {
+    id: 'darkForest',
+    title: 'Миссия 5. Тёмный лес',
+    intro: 'На стене склада нацарапана карта: за Тёмным лесом старое кладбище и древний храм. Но в лесу завелись волки, а в чаще плетёт сети что-то огромное.',
+    steps: [
+      { type: 'visit', loc: 'darkForest', text: 'Войдите в Тёмный лес' },
+      { type: 'flag', flag: 'boss_spiderQueen', text: 'Найдите логово в чаще и победите Королеву пауков' },
+    ],
+    rewardXp: 1200,
+    onComplete: { setFlags: ['unlock_cemetery'], next: 'cemetery',
+      message: 'Паутина больше не преграждает тропу. На карте мира появилось Старое кладбище.' },
+  },
+  {
+    id: 'cemetery',
+    title: 'Миссия 6. Старое кладбище',
+    intro: 'Говорят, ключ от древнего храма похоронен вместе с последним рыцарем ордена. Но рыцарь не спит спокойно.',
+    steps: [
+      { type: 'visit', loc: 'cemetery', text: 'Отправьтесь на Старое кладбище' },
+      { type: 'flag', flag: 'crypt1_read', text: 'Осмотрите Северный склеп' },
+      { type: 'flag', flag: 'crypt2_read', text: 'Осмотрите Восточный склеп' },
+      { type: 'flag', flag: 'boss_risenKnight', text: 'Откройте склеп рыцаря и победите Восставшего рыцаря' },
+    ],
+    rewardXp: 2000,
+    onComplete: { setFlags: ['templeKey'],
+      message: 'Ключ от древнего храма у вас! Дорога к храму откроется в следующей главе.' },
   },
 ];
+
+export const CAMP_LINES = {
+  supplies: ['Среди ящиков с награбленным - садовые грабли, лопата, лейка и мешочки с семенами.', 'Морковь, лук, капуста. Пора домой, к огороду!'],
+  guarded: 'Часовые не дадут спокойно обыскать склад',
+  empty: 'Склад пуст: всё полезное вы уже забрали',
+};
+
+export const CRYPT_LINES: Record<string, string[]> = {
+  crypt1: ['На плите выбито: «Здесь покоится оруженосец ордена. Его господин спит под третьей печатью».'],
+  crypt2: ['Надпись на саркофаге: «Ключ от храма унёс с собой последний рыцарь. Две печати сняты - третья откроется».'],
+  locked: ['Тяжёлая плита с тремя печатями. Две из них, похоже, связаны с другими склепами.'],
+  guarded: ['Мертвецы не дадут прочитать надпись'],
+};
 
 export const SMITH_LINES = {
   freed: [

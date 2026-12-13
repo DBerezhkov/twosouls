@@ -1,6 +1,7 @@
 // Интерфейс поверх игры (HTML): портреты, задание, панель способностей, чат, голос, окна.
-import { CLASSES, COOK_RECIPES, EQUIPMENT, FOOD_ORDER, FORGE_TIERS, ITEMS, MONSTERS, TIER_MULT, TIER_NAMES, TROPHIES, type ItemId, type MonsterKind } from '../../../shared/config.ts';
-import { CAVE_FLOOR_COUNT, caveFlag, caveId } from '../../../shared/caves.ts';
+import { CLASSES, COOK_RECIPES, CROPS, EQUIPMENT, FOOD_ORDER, FORGE_TIERS, ITEMS, MONSTERS, TIER_MULT, TIER_NAMES, TROPHIES, type ItemId, type MonsterKind } from '../../../shared/config.ts';
+import { CAVE_FLOOR_COUNT, caveFlag } from '../../../shared/caves.ts';
+import { chainAreas } from '../../../shared/regions.ts';
 import { LOCATIONS, QUESTS, WORLD_MAP, WORLD_MAP_IMAGES, type LocId } from '../../../shared/content.ts';
 import { DEBUG } from './scene.ts';
 import type { ChatMsg, Inventory, PlayerPub } from '../../../shared/types.ts';
@@ -28,6 +29,9 @@ const HINTS: Record<string, string> = {
   cave: 'Пещера в десять этажей. Лестница вниз открывается, когда этаж пройден. Пройденные этажи можно выбрать на карте мира.',
   boss: 'Хозяин этажа! Красный круг на земле - сюда сейчас ударят: отойдите. Рыцарь держит босса на себе, волшебник лечит.',
   forge: 'Кузнец улучшает снаряжение. Нажмите на него у кузницы.',
+  camp: 'Лагерь из трёх участков. Ворота в следующий открываются, когда разбита охрана. Пройденные участки можно выбрать на карте мира.',
+  garden: 'Посадите семя, полейте и ложитесь спать: за ночь растение растёт, политое вдвое быстрее. Засохнуть оно не может.',
+  web: 'Паутинный щит: меч почти не ранит. Волшебник, сожгите паутину огненным шаром!',
 };
 
 export interface HudActions {
@@ -413,8 +417,8 @@ export class Hud {
       const here = n.loc === S.loc || (S.loc === 'house' && n.loc === 'village') || (S.loc === 'edge' && n.loc === 'village');
       const pHere = partner && partner.status !== 'offline' && (partner.loc === n.loc || (partner.loc === 'house' && n.loc === 'village'));
       const tip = `${n.name}${n.lvl ? `, рекомендуемый уровень ${n.lvl}` : ''}${n.loc === 'lake' && w?.flags.lakeFreed ? ', освобождено' : ''}`;
-      return `<button class="node open ${here ? 'here' : ''}" data-loc="${n.loc}" style="left:${n.x}%;top:${n.y}%" title="${esc(tip)}">
-        ${here ? '<em>вы здесь</em>' : ''}${pHere ? '<em class="pt">напарник</em>' : ''}</button>`;
+      return `<button class="node open ${here ? 'here' : ''} ${n.label ? 'label' : ''}" data-loc="${n.loc}" style="left:${n.x}%;top:${n.y}%" title="${esc(tip)}">
+        ${n.label ? `<span>${esc(n.name)}</span>` : ''}${here ? '<em>вы здесь</em>' : ''}${pHere ? '<em class="pt">напарник</em>' : ''}</button>`;
     }).join('');
     const body = h(`<div><div class="worldmap" style="background-image:url(assets/${img}.jpg)">${nodes}</div>
       <p class="sub">${travel ? 'Выберите, куда отправиться.' : 'Чтобы отправиться в путь, выйдите в туман на краю локации.'}</p>
@@ -429,27 +433,45 @@ export class Hud {
       const loc = b.dataset.loc as LocId;
       if (!loc) return;
       if (loc === S.loc) { cancel(); return; }
-      if (loc === 'cave' && w?.flags[caveFlag(2)]) { this.openFloors(onChoose!, cancel); return; }
+      const chain = loc === 'cave' || loc === 'camp' ? loc : null;
+      if (chain && w?.flags[chainAreas(chain)[1].flag]) { this.openFloors(chain, onChoose!, cancel); return; }
       this.closeModal();
       onChoose!(loc);
     }));
     this.hint('travel');
   }
 
-  /** Выбор открытого этажа пещеры: не нужно проходить все этажи заново. */
-  private openFloors(onChoose: (loc: LocId) => void, cancel: () => void) {
+  /** Выбор открытого этажа пещеры или участка лагеря: не нужно проходить всё заново. */
+  private openFloors(chain: 'cave' | 'camp', onChoose: (loc: LocId) => void, cancel: () => void) {
     const w = S.world;
     const rows: string[] = [];
-    for (let n = 1; n <= CAVE_FLOOR_COUNT; n++) {
-      if (!w?.flags[caveFlag(n)]) break;
-      const l = LOCATIONS[caveId(n) as LocId];
-      rows.push(`<button class="floor" data-loc="${caveId(n)}">${esc(l.name.replace('Пещера. ', ''))} <small>ур. ${l.lvl ?? '?'}</small></button>`);
+    for (const a of chainAreas(chain)) {
+      if (!w?.flags[a.flag]) break;
+      const l = LOCATIONS[a.id as LocId];
+      rows.push(`<button class="floor" data-loc="${a.id}">${esc(l.name.replace(/^(Пещера|Заброшенный лагерь)\. /, ''))} <small>ур. ${l.lvl ?? '?'}</small></button>`);
     }
-    const m = this.modal('floors', 'Пещера: какой этаж?', `<div class="floors">${rows.join('')}</div><div class="btns"><button class="stay">Остаться здесь</button></div>`);
+    const title = chain === 'cave' ? 'Пещера: какой этаж?' : 'Лагерь гоблинов: какой участок?';
+    const m = this.modal('floors', title, `<div class="floors">${rows.join('')}</div><div class="btns"><button class="stay">Остаться здесь</button></div>`);
     m.querySelector<HTMLElement>('.x')!.onclick = cancel;
     m.querySelector<HTMLElement>('.stay')!.onclick = cancel;
     m.querySelectorAll<HTMLElement>('.floor').forEach(b => b.onclick = () => { this.closeModal(); onChoose(b.dataset.loc as LocId); });
-    this.hint('cave');
+    this.hint(chain);
+  }
+
+  /** Пустая грядка: что посадить. */
+  openGarden(bed: string) {
+    const inv = S.me?.inventory ?? {};
+    const rows = (Object.keys(CROPS) as (keyof typeof CROPS)[]).map(c => {
+      const cr = CROPS[c], n = inv[cr.seed] ?? 0;
+      return `<div class="cook">${ITEMS[cr.item].icon} ${cr.name}: семян <b>${n}</b> <small>(созревает за ${cr.stages} ноч., политое быстрее)</small>
+        <button data-c="${c}" ${n ? '' : 'disabled'}>Посадить</button></div>`;
+    }).join('');
+    const m = this.modal('garden', 'Грядка', `<p>Свободная грядка. Что посадим?</p>${rows}`);
+    m.querySelectorAll<HTMLElement>('button[data-c]').forEach(b => b.addEventListener('click', () => {
+      this.act.emit('plant', { bed, crop: b.dataset.c });
+      this.closeModal();
+    }));
+    this.hint('garden');
   }
 
   openCampfire() {

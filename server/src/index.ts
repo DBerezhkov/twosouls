@@ -199,6 +199,7 @@ io.on('connection', (socket) => {
   on<{ n: number; item?: never }>('cook', (r, s, d) => r.onCook(s, Number(d?.n), d?.item ?? 'meat_raw'));
   on<{ item: never; n: number }>('give', (r, s, d) => r.onGive(s, d?.item, Number(d?.n)));
   on<{ slot: never }>('upgrade', (r, s, d) => r.onUpgrade(s, d?.slot));
+  on<{ bed: string; crop: never }>('plant', (r, s, d) => r.onPlant(s, String(d?.bed), d?.crop));
   on<{ cmd: string; arg?: string | number }>('dev', (r, s, d) => r.onDev(s, d));
   on('sit', (r, s) => r.onSit(s));
   on<{ item: never; n: number; dir: 'put' | 'take' }>('chestMove', (r, s, d) => r.onChest(s, d?.item, Number(d?.n), d?.dir === 'take' ? 'take' : 'put'));

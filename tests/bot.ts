@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { io, type Socket } from 'socket.io-client';
 import { approachPoint, getMap, findPath } from '../shared/maps.ts';
-import type { LocId } from '../shared/content.ts';
+import { LOCATIONS, type LocId } from '../shared/content.ts';
 import { MONSTERS } from '../shared/config.ts';
 import type { MePriv, Snapshot, WorldPub } from '../shared/types.ts';
 
@@ -106,6 +106,7 @@ export class Bot {
   /** Бьём ближайших агрессивных монстров, пока их не останется. */
   async clearLoc(partner?: Bot) {
     const t0 = Date.now(), loc0 = this.loc;
+    if (!LOCATIONS[loc0].spawns.length) return; // уже дома (упал по дороге): зачищать нечего
     while (Date.now() - t0 < 120000) {
       if (this.loc !== loc0) return; // упал и проснулся дома
       const mons = (this.snap?.monsters ?? []).filter(m => !m.dead && MONSTERS[m.kind].aggressive);

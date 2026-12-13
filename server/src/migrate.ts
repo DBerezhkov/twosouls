@@ -1,6 +1,7 @@
 // Миграция сохранений между версиями формата. Каждая ступень идемпотентна: повторный прогон ничего не ломает.
 // Существующий прогресс игроков не удаляется никогда, только дополняется.
 import { caveFlag } from '../../shared/caves.ts';
+import { campFlag } from '../../shared/regions.ts';
 import { MAX_LEVEL, xpToNext } from '../../shared/config.ts';
 import { SAVE_VERSION, type WorldSave } from '../../shared/types.ts';
 
@@ -21,7 +22,17 @@ export function migrateSave(save: WorldSave, createdAt: number): WorldSave {
     }
     v = 2;
   }
-  // сюда добавляются следующие ступени: if (v < 3) { ...; v = 3; }
+  if (v < 3) {
+    // v3: огород и лагерь гоблинов; кто уже спас кузнеца, сразу получает задание лагеря
+    save.garden ??= {};
+    if (save.questsDone.includes('cave')) {
+      save.flags.unlock_camp = true;
+      save.flags[campFlag(1)] = true;
+      if (!save.quest && !save.questsDone.includes('camp')) save.quest = { id: 'camp', step: 0, counter: 0 };
+    }
+    v = 3;
+  }
+  // сюда добавляются следующие ступени: if (v < 4) { ...; v = 4; }
   save.version = Math.max(v, SAVE_VERSION);
   return save;
 }

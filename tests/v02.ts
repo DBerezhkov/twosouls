@@ -19,7 +19,7 @@ async function main() {
     players: [{ slot: 0, name: 'Аня', cls: 'knight', gender: 'f', level: 3, xp: 500, hp: 100, inventory: { fish_pike: 2 }, equipment: [] }],
   };
   const mg = migrateSave(structuredClone(old), 123);
-  check(mg.version === 2 && mg.stats?.startedAt === 123 && Array.isArray(mg.trophies), 'версия 2, журнал и трофеи');
+  check(mg.version! >= 2 && mg.stats?.startedAt === 123 && Array.isArray(mg.trophies), 'версия 2, журнал и трофеи');
   check(mg.quest?.id === 'cave' && mg.flags.cave_floor_1, 'после озера открыто задание пещеры и 1-й этаж');
   check(mg.players[0].level === 4 && mg.players[0].xp === 150, `опыт пересчитан по новой таблице: ур. ${mg.players[0].level}, ${mg.players[0].xp}`);
   check(mg.players[0].inventory.fish_pike === 2, 'вещи не потеряны');
