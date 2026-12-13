@@ -6,7 +6,7 @@ import path from 'node:path';
 import { getMap } from '../shared/maps.ts';
 import { RUNES } from '../shared/temple.ts';
 import { migrateSave } from '../server/src/migrate.ts';
-import type { WorldSave } from '../shared/types.ts';
+import { SAVE_VERSION, type WorldSave } from '../shared/types.ts';
 import { Bot, check, dataDir, finish, sleep, startServer, waitFor } from './bot.ts';
 
 const mon = (b: Bot, kind: string) => b.snap!.monsters.find(m => m.kind === kind && !m.dead);
@@ -19,7 +19,7 @@ async function main() {
     objState: { house: 'repaired' }, sharedChest: {}, savedAt: 1, players: [], garden: {},
   };
   const mg = migrateSave(structuredClone(old), 1);
-  check(mg.version === 4 && mg.quest?.id === 'temple' && mg.flags.unlock_temple && mg.flags.temple_1, 'ключ есть - открыт храм и задание');
+  check(mg.version! >= 4 && mg.quest?.id === 'temple' && mg.flags.unlock_temple && mg.flags.temple_1, 'ключ есть - открыт храм и задание');
   check(JSON.stringify(migrateSave(structuredClone(mg), 1)) === JSON.stringify(mg), 'повторная миграция ничего не меняет');
 
   await startServer({ DEV_MODE: '1' });
@@ -165,6 +165,7 @@ async function main() {
   dev(A, 'killAll');
   await waitFor(() => A.world!.flags.boss_forgeGuardian, 3000, 'страж');
   check(A.world!.trophies.includes('forgeHammer'), 'молот стража в трофеях');
+  check(A.world!.flags.unlock_citadel && A.had('toast', t => t.includes('Цитадель пепла')), 'после стража на карте мира сразу открылась Цитадель');
   await A.use('hellForge');
   await waitFor(() => A.world!.flags.hellForgeLit, 2000, 'горн');
   check(A.had('dialog', d => d.who === 'Адская кузница'), 'горн разожжён');
@@ -176,6 +177,7 @@ async function main() {
   await waitFor(() => A.world!.flags.hellForge && A.world!.questsDone.includes('catacombs'), 3000, 'кузнец');
   check(A.had('dialog', d => d.who === 'Кузнец' && d.lines.join(' ').includes('Адская')), 'кузнец рассказывает про адскую кузницу');
   check(A.had('questDone', d => d.message.includes('адской ступени')), 'кузнец открыл адскую ступень');
+  check(A.world!.quest?.id === 'citadel', 'после кузнеца задание Цитадели');
   A.clear();
   await A.use('smith');
   await waitFor(() => A.had('open', d => d.ui === 'forge'), 1000, 'кузница');
@@ -183,6 +185,19 @@ async function main() {
   B.emit('upgrade', { slot: 'staff' });
   await waitFor(() => B.me?.equipment.find(e => e.slot === 'staff')?.tier === 2, 2000, 'адская ступень');
   check(true, 'снаряжение улучшается до адской ступени');
+
+  console.log('Цитадель');
+  dev(A, 'tp', 'citadel'); dev(B, 'tp', 'citadel');
+  await waitFor(() => A.loc === 'citadel' && B.loc === 'citadel', 2000, 'цитадель');
+  await waitFor(() => !!mon(A, 'ashLord'), 2000, 'финальный босс');
+  check(true, 'в Цитадели ждёт Повелитель пепла');
+  A.clear();
+  dev(A, 'killAll');
+  await waitFor(() => A.world!.questsDone.includes('citadel'), 3000, 'финал');
+  check(A.world!.flags.gameComplete && !A.world!.quest, 'финальный босс побеждён, история пройдена');
+  check(A.world!.trophies.includes('ashCrown'), 'пепельная корона в трофеях');
+  dev(A, 'tp', 'village'); dev(B, 'tp', 'village');
+  await waitFor(() => A.loc === 'village' && B.loc === 'village', 2000, 'домой');
 
   console.log('Сброс загадок');
   dev(A, 'puzzleReset');
@@ -193,7 +208,7 @@ async function main() {
   dev(A, 'save');
   await sleep(300);
   const file = JSON.parse(fs.readFileSync(path.join(dataDir, 'worlds', `${cr.id}.json`), 'utf8'));
-  check(file.save.version === 4 && file.save.flags.hellForge, 'адская кузница в сохранении версии 4');
+  check(file.save.version === SAVE_VERSION && file.save.flags.hellForge && file.save.flags.gameComplete, 'адская кузница и финал в сохранении');
   A.s.close(); B.s.close();
 }
 

@@ -321,6 +321,7 @@ export const WORLD_MAP: MapNode[] = [
   { id: 'cemetery', name: 'Старое кладбище', x: 64, y: 80, loc: 'cemetery', unlockFlag: 'unlock_cemetery', lvl: '14-16', label: true },
   { id: 'temple', name: 'Заброшенный храм', x: 86, y: 70, loc: 'temple', unlockFlag: 'unlock_temple', lvl: '16-18', label: true },
   { id: 'catacombs', name: 'Катакомбы', x: 30, y: 84, loc: 'catacombs', unlockFlag: 'unlock_catacombs', lvl: '18-20', label: true },
+  { id: 'citadel', name: 'Цитадель пепла', x: 46, y: 14, loc: 'citadel', unlockFlag: 'unlock_citadel', lvl: '20+', label: true },
 ];
 
 // ---------- Задания ----------
@@ -471,8 +472,21 @@ export const QUESTS: QuestDef[] = [
       { type: 'interact', target: 'smith', text: 'Расскажите кузнецу о находке' },
     ],
     rewardXp: 5000,
-    onComplete: { setFlags: ['hellForge'],
-      message: 'Кузнец знает тайну адского огня: снаряжение можно улучшить до адской ступени! Дорога к цитадели откроется в версии 1.0.' },
+    onComplete: { setFlags: ['hellForge'], next: 'citadel',
+      message: 'Кузнец знает тайну адского огня: снаряжение можно улучшить до адской ступени! С ним бой в Цитадели пепла будет легче.' },
+  },
+  {
+    id: 'citadel',
+    title: 'Миссия 9. Цитадель пепла',
+    intro: 'Страж пал, и на карте мира проступила чёрная крепость. Оттуда Повелитель пепла выжигал города, ' +
+      'из-за него опустели дороги. Идти можно сразу, но с адским снаряжением от кузнеца будет легче.',
+    steps: [
+      // без шага «дойти»: босса можно победить раньше, чем задание начнётся, тогда шаг закроется сам
+      { type: 'flag', flag: 'boss_ashLord', text: 'Войдите в Цитадель пепла и победите Повелителя пепла' },
+    ],
+    rewardXp: 8000,
+    onComplete: { setFlags: ['gameComplete'],
+      message: 'Повелитель пепла повержен! Над землёй снова чистое небо, и дороги к деревне больше не пустуют. Спасибо, что прошли историю вдвоём.' },
   },
 ];
 

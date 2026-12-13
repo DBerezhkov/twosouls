@@ -44,6 +44,8 @@ export const MONSTER_ART: Record<MonsterKind, MonArt> = {
   fireSpirit: from('slime', 1.2, 0xffa030),
   demon: from('goblin', 1.5, 0xc03828),
   forgeGuardian: from('goblin', 2.4, 0x707078),
+  // версия 1.0: финальный босс
+  ashLord: from('goblin', 2.7, 0xb04870),
 };
 
 /** Листы монстров для загрузки (ключ текстуры mon_<лист>). */

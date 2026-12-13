@@ -8,7 +8,7 @@ import {
 } from '../../shared/config.ts';
 import { chainOf } from '../../shared/regions.ts';
 import {
-  CAMP_LINES, CRYPT_LINES, FISHERMAN_LINES, HELL_FORGE_LINES, LOCATIONS, QUESTS, SMITH_LINES, TEMPLE_LINES, type LocId, type StepDef,
+  CAMP_LINES, CRYPT_LINES, FISHERMAN_LINES, HELL_FORGE_LINES, LOCATIONS, QUESTS, SMITH_LINES, TEMPLE_LINES, WORLD_MAP, type LocId, type StepDef,
 } from '../../shared/content.ts';
 import { RUNES, RUNE_SEQ_LEN } from '../../shared/temple.ts';
 import { approachPoint, circleBlocked, reachOf, findPath, getMap, isExitPx, lineClear, moveWithCollision, type ParsedMap } from '../../shared/maps.ts';
@@ -1331,6 +1331,11 @@ export class WorldRuntime {
         this.w.trophies!.push(boss.trophy);
         this.fx({ type: 'trophy', id: boss.trophy });
         this.toastAll(`Трофей «${TROPHIES[boss.trophy].name}» отправлен домой`);
+      }
+      if (boss.unlocks && !this.w.flags[boss.unlocks]) {
+        this.w.flags[boss.unlocks] = true;
+        const node = WORLD_MAP.find(n => n.unlockFlag === boss.unlocks);
+        if (node) this.toastAll(`На карте мира появилось новое место: ${node.name}`);
       }
       this.questEvent({ type: 'flag', flag: boss.flag });
     }

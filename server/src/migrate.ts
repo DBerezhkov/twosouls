@@ -41,7 +41,15 @@ export function migrateSave(save: WorldSave, createdAt: number): WorldSave {
     }
     v = 4;
   }
-  // сюда добавляются следующие ступени: if (v < 5) { ...; v = 5; }
+  if (v < 5) {
+    // v5: Цитадель пепла; кто победил Стража адской кузницы, видит её на карте, кто прошёл катакомбы, получает задание
+    if (save.flags.boss_forgeGuardian) save.flags.unlock_citadel = true;
+    if (save.questsDone.includes('catacombs') && !save.quest && !save.questsDone.includes('citadel')) {
+      save.quest = { id: 'citadel', step: 0, counter: 0 };
+    }
+    v = 5;
+  }
+  // сюда добавляются следующие ступени: if (v < 6) { ...; v = 6; }
   save.version = Math.max(v, SAVE_VERSION);
   return save;
 }

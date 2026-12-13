@@ -4,7 +4,7 @@
 import { caveFlag, caveFloorOf, caveId, CAVE_FLOOR_COUNT } from './caves.ts';
 
 export type RegionId = 'camp' | 'camp2' | 'camp3' | 'darkForest' | 'cemetery' | 'crypt1' | 'crypt2' | 'crypt3'
-  | 'catacombs' | 'cata2' | 'cata3' | 'cata4' | 'cata5';
+  | 'catacombs' | 'cata2' | 'cata3' | 'cata4' | 'cata5' | 'citadel';
 
 export interface RegionDef {
   id: RegionId;
@@ -50,6 +50,9 @@ export const REGIONS: RegionDef[] = [
     unlockFlag: 'cata_4' },
   { id: 'cata5', name: 'Катакомбы. Адская кузница', lvl: '20', theme: CATA, music: 'boss', dark: 0.2,
     unlockFlag: 'cata_5' },
+  // Цитадель (версия 1.0): финальный босс, открывается сразу после победы над Стражем адской кузницы
+  { id: 'citadel', name: 'Цитадель пепла', lvl: '20+', music: 'boss', dark: 0.25,
+    theme: { floor: 0x3e3644, wall: 0x141018, accent: 0xc070ff }, unlockFlag: 'unlock_citadel' },
 ];
 
 // ---------- цепочки участков: пещера (10 этажей), лагерь (3), храм (4 зала), катакомбы (5 секций) ----------

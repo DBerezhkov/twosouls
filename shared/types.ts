@@ -32,7 +32,7 @@ export interface WorldStats {
 }
 
 /** Текущая версия формата сохранения. Старые сохранения поднимаются migrateSave (server/src/migrate.ts). */
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 /** Грядка огорода: что растёт, сколько стадий набрано, полита ли сегодня. Пустая грядка в garden отсутствует. */
 export interface GardenBed { crop: CropId; stage: number; watered: boolean }

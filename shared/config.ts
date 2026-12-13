@@ -137,12 +137,13 @@ export type MonsterKind =
   | 'goblinWarrior' | 'campArcher' | 'campGuard'
   | 'wolf' | 'direWolf' | 'spider' | 'spiderling' | 'spiderQueen'
   | 'skeleton' | 'skeletonWarrior' | 'ghost' | 'risenKnight'
-  | 'stoneGuard' | 'cryptKnight' | 'imp' | 'fireSpirit' | 'demon' | 'forgeGuardian';
+  | 'stoneGuard' | 'cryptKnight' | 'imp' | 'fireSpirit' | 'demon' | 'forgeGuardian' | 'ashLord';
 
 /** Механики босса. Все опасные удары объявляются заранее (windup), область рисуется у обоих игроков. */
 export interface BossDef {
   flag: string;            // флаг мира: босс побеждён, больше не появляется
   trophy?: string;         // памятный трофей в дом
+  unlocks?: string;        // флаг, который ставит победа сразу (новое место на карте мира)
   slam?: { every: number; windup: number; radius: number; mult: number };  // сильный удар в точку под целью
   aoe?: { every: number; windup: number; radius: number; mult: number };   // удар по кругу вокруг себя
   summon?: { every: number; kind: MonsterKind; count: number; max: number };
@@ -276,11 +277,21 @@ export const MONSTERS: Record<MonsterKind, MonsterDef> = {
                 aggressive: true, aggroRange: 200, attackRange: 46, attackCd: 1400, leash: 440, radius: 20 },
   forgeGuardian: { name: 'Страж адской кузницы', level: 21, hp: 15000, atk: 90, def: 40, speed: 75, xp: 4000, meat: 0,
                 aggressive: true, aggroRange: 280, attackRange: 56, attackCd: 1700, leash: 900, radius: 30,
-                boss: { flag: 'boss_forgeGuardian', trophy: 'forgeHammer',
+                boss: { flag: 'boss_forgeGuardian', trophy: 'forgeHammer', unlocks: 'unlock_citadel',
                         slam: { every: 7000, windup: 1400, radius: 80, mult: 2.2 },
                         aoe: { every: 11000, windup: 1800, radius: 150, mult: 1.6 },
                         summon: { every: 18000, kind: 'fireSpirit', count: 2, max: 3 },
                         enrage: { at: 0.3, speed: 1.3, cd: 0.7 } } },
+
+  // ---- Цитадель (20+): финальный босс, открывается победой над Стражем адской кузницы ----
+  ashLord:     { name: 'Повелитель пепла', level: 22, hp: 20000, atk: 100, def: 44, speed: 80, xp: 6000, meat: 0,
+                aggressive: true, aggroRange: 300, attackRange: 58, attackCd: 1600, leash: 1200, radius: 32,
+                resist: { fire: 0.8 },
+                boss: { flag: 'boss_ashLord', trophy: 'ashCrown',
+                        slam: { every: 6500, windup: 1300, radius: 84, mult: 2.3 },
+                        aoe: { every: 10000, windup: 1700, radius: 160, mult: 1.7 },
+                        summon: { every: 16000, kind: 'demon', count: 2, max: 3 },
+                        enrage: { at: 0.3, speed: 1.35, cd: 0.65 } } },
 };
 
 /** Памятные трофеи: появляются в доме, характеристик не дают. */
@@ -291,6 +302,7 @@ export const TROPHIES: Record<string, { name: string; icon: string }> = {
   queenFang:   { name: 'Жвало Королевы пауков', icon: '🕷️' },
   knightHelm:  { name: 'Шлем Восставшего рыцаря', icon: '🪖' },
   forgeHammer: { name: 'Молот стража адской кузницы', icon: '🔨' },
+  ashCrown:    { name: 'Пепельная корона Повелителя', icon: '🔥' },
 };
 
 export const RECONNECT_GRACE_MS = 60_000;
