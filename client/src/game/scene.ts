@@ -93,6 +93,8 @@ export class GameScene extends Phaser.Scene {
   map!: ParsedMap;
   loc: LocId = 'village';
   private layer: Phaser.GameObjects.GameObject[] = [];
+  /** Туман на переходе дальше по цепочке: виден, когда участок зачищен. */
+  private exitFogs: Phaser.GameObjects.Image[] = [];
   private objSprites = new Map<string, Phaser.GameObjects.Image>();
   private building?: Phaser.GameObjects.Image;
   private backdrop?: Phaser.GameObjects.Image;
@@ -140,6 +142,8 @@ export class GameScene extends Phaser.Scene {
     for (const g of ['m', 'f']) this.load.image(`sleep_${g}`, `assets/house/sleep_${g}.png`);
     this.load.spritesheet('fireplace', 'assets/house/fireplace.png', { frameWidth: HOUSE.fireplace.w, frameHeight: HOUSE.fireplace.h });
     for (const k of MONSTER_SHEET_KEYS) { const s = MONSTER_ART[k as never] as MonArt; this.load.spritesheet(`mon_${k}`, `assets/monsters/${k}.png`, { frameWidth: s.w, frameHeight: s.h }); }
+    this.load.image('fogRound', 'assets/props/fogRound.png');
+    this.load.image('fogLong', 'assets/props/fogLong.png');
     this.load.spritesheet('fireAnim', 'assets/props/fire_anim.png', { frameWidth: 130, frameHeight: 153 });
     for (const l of Object.values(LOCATIONS)) {
       for (const k of l.backdrop ?? []) if (k && !this.textures.exists(k)) this.load.image(k, `assets/${k}.jpg`);
@@ -207,7 +211,7 @@ export class GameScene extends Phaser.Scene {
   enter(loc: LocId, x: number, y: number) {
     if (!this.ready) { this.pendingEnter = { loc, x, y }; return; }
     for (const o of this.layer) { this.tweens.killTweensOf(o); o.destroy(); }
-    this.layer = [];
+    this.layer = []; this.exitFogs = [];
     this.objSprites.clear();
     this.gardenTexts.clear();
     for (const v of this.views.values()) this.destroyView(v);
@@ -251,9 +255,23 @@ export class GameScene extends Phaser.Scene {
         const img = add(this.add.image(bx, by - (horiz ? 4 : 0), horiz ? 'fenceH' : 'fenceV').setOrigin(0.5, 1).setDepth(by));
         img.setData('fence', horiz ? 'H' : 'V');
         img.setData('broken', (tx * 5 + ty * 11) % 4 === 0);
-      } else if (ch === 'E') {
-        this.fog(bx, by - TILE / 2);
       }
+    }
+    // выходы на карту мира: связные клетки E одним клубом тумана
+    const seen = new Set<string>();
+    for (let ty = 0; ty < m.h; ty++) for (let tx = 0; tx < m.w; tx++) {
+      if (raw[ty][tx] !== 'E' || seen.has(`${tx},${ty}`)) continue;
+      const cells: [number, number][] = [], stack: [number, number][] = [[tx, ty]];
+      seen.add(`${tx},${ty}`);
+      while (stack.length) {
+        const [cx, cy] = stack.pop()!;
+        cells.push([cx, cy]);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const k = `${cx + dx},${cy + dy}`;
+          if (raw[cy + dy]?.[cx + dx] === 'E' && !seen.has(k)) { seen.add(k); stack.push([cx + dx, cy + dy]); }
+        }
+      }
+      this.fog(cells);
     }
 
     // здание
@@ -305,7 +323,7 @@ export class GameScene extends Phaser.Scene {
       }
       if (backdrop && (o.kind === 'bed' || o.kind === 'sharedChest' || o.kind === 'smith' || o.kind === 'cage' || o.kind === 'supplies')) continue; // уже на картинке
       // на новых фонах туннель или ворота нарисованы, переход - туман; на первом этаже пещеры лестница своя, как была
-      if (backdrop && o.kind === 'stairs' && loc !== 'cave') { this.fog(o.x, o.y); continue; }
+      if (backdrop && o.kind === 'stairs' && loc !== 'cave') { this.exitFogs.push(this.fog([[o.tx, o.ty]])); continue; }
       const artFn = OBJ_ART[o.kind];
       if (!artFn) continue;
       const by = o.kind === 'bed' ? o.y + TILE * 1.5 : o.y + TILE / 2;
@@ -344,12 +362,30 @@ export class GameScene extends Phaser.Scene {
     if (LOCATIONS[loc].spawns.length) this.hud.hint('attack');
   }
 
-  private fog(x: number, y: number) {
-    for (let i = 0; i < 3; i++) {
-      const e = this.add.ellipse(x + (i - 1) * 10, y + (i % 2) * 8, 56, 30, 0xffffff, 0.22).setDepth(y + 60);
-      this.layer.push(e);
-      this.tweens.add({ targets: e, alpha: 0.45, scaleX: 1.25, x: e.x + 8, duration: 1600 + i * 400, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+  /** Туман на клетках перехода: у края карты длинная полоса вдоль края, внутри (вход и выход пещеры) круглый клуб. */
+  private fog(cells: [number, number][]): Phaser.GameObjects.Image {
+    const m = this.map;
+    const xs = cells.map(c => c[0]), ys = cells.map(c => c[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs) + 1, y0 = Math.min(...ys), y1 = Math.max(...ys) + 1;
+    const cx = ((x0 + x1) / 2) * TILE, cy = ((y0 + y1) / 2) * TILE;
+    const side = y0 === 0 ? 'top' : y1 === m.h ? 'bottom' : x0 === 0 ? 'left' : x1 === m.w ? 'right' : null;
+    let img: Phaser.GameObjects.Image;
+    if (side) {
+      const vert = side === 'left' || side === 'right';
+      const len = ((vert ? y1 - y0 : x1 - x0) + 3) * TILE;
+      // полоса прижата к краю: половина уходит за карту
+      const px = side === 'left' ? 0 : side === 'right' ? m.w * TILE : cx;
+      const py = side === 'top' ? 0 : side === 'bottom' ? m.h * TILE : cy;
+      img = this.add.image(px, py, 'fogLong').setAngle(vert ? 90 : 0).setDepth(1e6 - 20);
+      img.setScale(len / img.width, (3.2 * TILE) / img.height);
+    } else {
+      img = this.add.image(cx, cy, 'fogRound').setDepth(cy + 60);
+      img.setScale((Math.max(x1 - x0, y1 - y0, 2) + 1.5) * TILE / img.width);
     }
+    img.setAlpha(0.85);
+    this.layer.push(img);
+    this.tweens.add({ targets: img, alpha: 0.6, scaleX: img.scaleX * 1.06, duration: 2200, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    return img;
   }
 
   /** Куски фона (кроны, заборы, крыши) поверх героев: глубина = низ ствола, герой выше этой линии - за предметом. */
@@ -425,6 +461,8 @@ export class GameScene extends Phaser.Scene {
   /** Состояние объектов (мусор убран, дом починен и т.п.). */
   refreshObjects() {
     const os = S.world?.objState ?? {};
+    const ch = chainOf(this.loc), open = !ch?.nextFlag || !!S.world?.flags[ch.nextFlag];
+    for (const f of this.exitFogs) f.setVisible(open);
     for (const [id, img] of this.objSprites) {
       const o = this.map.objects.find(o => o.id === id);
       if (!o) continue;
