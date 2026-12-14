@@ -21,8 +21,9 @@ ALPHA = {'knight_m': 235, 'knight_m_plain': 240}
 COLS, ROWS = 7, 4
 SRC_ROW = [0, 3, 1, 2]  # строка атласа (вниз, вправо, вверх, влево) -> строка листа
 STAND_H = 90
-# листы, где стойка в строке «вправо» нарисована лицом влево: берём зеркало стойки «влево»
-FLIP_RIGHT_IDLE = {'mage_m'}
+# листы, где стойка в строке «вправо» нарисована лицом влево: стойку вправо берём из отдельной картинки
+# (посох в правой руке, зеркало стойки «влево» переложило бы его в левую)
+IDLE_RIGHT = {'mage_m': 'mage_m_idle_right.png'}
 PAD = 4
 # Шаг из PixelLab (assets/source/heroes/pixellab/<папка>/walk_<сторона>_<0..n-1>.png, стойка ref_<сторона>.png):
 # герой -> {комплект: папка}. Кадры встают столбцами COLS..COLS+n-1 в строки этого комплекта, n - сколько кадров в папке.
@@ -92,9 +93,14 @@ def load(name):
             if c == 0: heights.append(bot - top)
             _, hx = np.nonzero(body[top:top + int((bot - top) * 0.35)])
             cells[(r, c)] = (cell, hx.mean(), bot)
-    if name in FLIP_RIGHT_IDLE:
-        cell, ax, bot = cells[(2, 0)]
-        cells[(3, 0)] = (cell[:, ::-1].copy(), cell.shape[1] - ax, bot)
+    if name in IDLE_RIGHT:  # подогнать по росту стойки «влево» и поставить на ту же землю
+        ref, _, bot = cells[(2, 0)]
+        ys = np.nonzero(ref[:, :, 3] > 0)[0]
+        im = Image.open(os.path.join(SRC, IDLE_RIGHT[name])).convert('RGBA')
+        im = np.array(im.resize((round(im.width * (bot - ys.min() + 1) / im.height), bot - ys.min() + 1), Image.LANCZOS))
+        cell = np.zeros((ref.shape[0], im.shape[1], 4), np.uint8); cell[ys.min():bot + 1] = im
+        _, hx = np.nonzero(im[:int(im.shape[0] * 0.35), :, 3] > 0)
+        cells[(3, 0)] = (cell, hx.mean(), bot)
     k = STAND_H / float(np.median(heights))
     base = {r: int(np.median([cells[(r, c)][2] for c in range(COLS)])) for r in range(ROWS)}  # общий уровень земли строки
     return cells, k, base
