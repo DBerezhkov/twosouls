@@ -1,6 +1,7 @@
 // Разбор ASCII-карт, проходимость, поиск пути. Общий для клиента и сервера.
 import { TILE } from './config.ts';
 import { LOCATIONS, type LocId, type Rect } from './content.ts';
+import { TREE_TILES } from './trees.gen.ts';
 
 export type ObjKind =
   | 'trash' | 'material' | 'campfire' | 'sign' | 'house' | 'gate' | 'bed'
@@ -126,6 +127,12 @@ export function getMap(id: LocId): ParsedMap {
       ground[y][x] = g;
       blocked[y][x] = b;
     }
+  }
+  // деревья на фоне (tools/occluders.py): комель непроходим, под остальным деревом можно пройти - герой за ним
+  const trees = TREE_TILES[def.backdrop?.[0] ?? ''];
+  if (trees) {
+    for (const [x, y] of trees.open) if (blocked[y]?.[x] && 'TX'.includes(def.map[y][x])) blocked[y][x] = false; // вода, заборы, дома - как были
+    for (const [x, y] of trees.block) if (blocked[y]) blocked[y][x] = true;
   }
   if (def.indoor) arrival = doorPoint ?? arrival;
   const building = bx1 >= 0 ? { x: bx0, y: by0, w: bx1 - bx0 + 1, h: by1 - by0 + 1 } : undefined;
