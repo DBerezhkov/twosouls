@@ -13,7 +13,8 @@ import { drawFisherman, drawGroundTile, drawObject, drawSleeper, OBJ_SIZE, type 
 import { OCCLUDERS } from './occluders.gen.ts';
 import { ATTACK_MS, HERO_K, HERO_SCALE, IDLE_FPS, RUN_FPS, heroAnim, heroKey, heroSit, heroTier, heroUrl, sheetOf } from './heroSprites.ts';
 import { HOUSE } from './house.gen.ts';
-import { LAKE, STREAM } from './water.gen.ts';
+import { LAKE } from './water.gen.ts';
+import { BACKDROP_ANIMS } from './village.gen.ts';
 import { GfxPainter } from './painter.ts';
 import { S } from './state.ts';
 import { musicVolume, onVolumeChange, sfx } from './sound.ts';
@@ -100,6 +101,8 @@ export class GameScene extends Phaser.Scene {
   private backdrop?: Phaser.GameObjects.Image;
   /** Живая вода поверх фона: ручей в отстроенной деревне, круги и рыбки на озере. */
   private water?: Phaser.GameObjects.Graphics;
+  private bgAnims: Phaser.GameObjects.Sprite[] = []; // ручей и флаги поверх фона (tools/village_anim.py)
+  private bgAnimKey = '';
   private occ: Phaser.GameObjects.Image[] = []; // деревья, заборы, крыши поверх героев (tools/occluders.py)
   private occKey = '';
   private flame?: Phaser.GameObjects.Graphics;
@@ -257,7 +260,7 @@ export class GameScene extends Phaser.Scene {
     for (const v of this.views.values()) this.destroyView(v);
     this.views.clear();
     this.showOccluders(LOCATIONS[loc].backdrop?.[0]);
-    this.building = undefined; this.backdrop = undefined; this.water = undefined; this.flame = undefined; this.campfire = undefined; this.fisherman = undefined;
+    this.building = undefined; this.backdrop = undefined; this.water = undefined; this.bgAnims = []; this.bgAnimKey = ''; this.flame = undefined; this.campfire = undefined; this.fisherman = undefined;
     this.loc = loc;
     S.loc = loc;
     this.map = getMap(loc);
@@ -271,7 +274,7 @@ export class GameScene extends Phaser.Scene {
     if (backdrop) { // нарисованный фон: деревья, забор, дом уже на картинке
       this.backdrop = add(this.add.image(0, 0, backdrop[0]).setOrigin(0, 0).setDisplaySize(m.w * TILE, m.h * TILE).setDepth(-10000));
     } else add(this.add.image(0, 0, this.groundTexture(loc)).setOrigin(0, 0).setDepth(-10000));
-    if (loc === 'village' || loc === 'lake') this.water = add(this.add.graphics().setDepth(-9990));
+    if (loc === 'lake') this.water = add(this.add.graphics().setDepth(-9990));
     if (loc === 'house') { // огонь в камине поверх нарисованного (кадры из tools/house_assets.py), сам камин с фона
       const k = (m.w * TILE) / HOUSE.w, f = HOUSE.fireplace;
       add(this.add.sprite(f.x * k, f.y * k, 'fireplace').setOrigin(0, 0).setScale(k).setDepth(-9999)).play('fireplace');
@@ -719,6 +722,7 @@ export class GameScene extends Phaser.Scene {
     this.updateViews(t);
     this.updateFlame(t);
     this.updateWater(t);
+    this.updateBackdropAnims();
     if (this.loc === 'temple' && !S.world?.flags.temple_2) { // плиты нажимаются под ногами
       for (const o of this.map.objects) if (o.kind === 'plate') this.objSprites.get(o.id)?.setTexture(this.platePressed(o) ? 'plateOn' : 'plate');
     }
@@ -737,32 +741,25 @@ export class GameScene extends Phaser.Scene {
     g.clear();
     const rnd = (n: number) => { const x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); };
     const slot = (i: number, period: number) => { const u = t / period + rnd(i + 0.5); const c = Math.floor(u); return { p: u - c, seed: i * 131 + c * 977 }; };
-    if (this.loc === 'village') {
-      const key = this.backdrop?.texture.key;
-      if (key !== 'village/village_restored' && key !== 'village/village_smith') return; // ручей есть только у отстроенной деревни
-      for (let i = 0; i < 90; i++) { // блики бегут по течению
-        const { p, seed } = slot(i, 1.4);
-        const [x, y, fx, fy, fall] = STREAM[Math.floor(rnd(seed) * STREAM.length)];
-        const run = fall ? 20 : 12, len = fall ? 7 : 4, a = Math.sin(p * Math.PI) * (fall ? 0.75 : 0.5);
-        const n = Math.hypot(fx, fy), ux = fx / n, uy = fy / n, px = x + ux * run * p, py = y + uy * run * p;
-        g.lineStyle(fall ? 1.6 : 1.3, fall ? 0xffffff : 0xdff6ff, a).lineBetween(px, py, px + ux * len, py + uy * len);
+    if (this.loc === 'lake' && LAKE.length) {
+      const at = (seed: number) => LAKE[Math.floor(rnd(seed) * LAKE.length)];
+      const ring = (x: number, y: number, q: number, r0: number, r1: number, a: number) =>
+        g.lineStyle(1.3, 0xeefaff, (1 - q) * a).strokeEllipse(x, y, (r0 + q * r1) * 2, (r0 + q * r1) * 0.9);
+      const drops = (x: number, y: number, q: number, seed: number, n: number, h: number, spread: number) => {
+        for (let d = 0; d < n; d++) { // капли летят по дуге и падают обратно
+          const vx = (rnd(seed + d * 3) - 0.5) * spread, hh = h * (0.5 + rnd(seed + d * 7) * 0.7);
+          g.fillStyle(0xffffff, 0.9 * (1 - q)).fillCircle(x + vx * q, y - hh * 4 * q * (1 - q), 1.3);
+        }
+      };
+      for (let i = 0; i < 5; i++) { // круги на воде
+        const { p, seed } = slot(i, 5);
+        const [x, y] = at(seed);
+        ring(x, y, p, 3, 16, 0.35);
       }
-      for (const [x, y, , , fall] of STREAM) { // пена под водопадом
-        if (!fall || y < 840 || rnd(x * 7 + y) > 0.35) continue;
-        const a = 0.25 + 0.25 * Math.sin(t * 6 + x * 0.7 + y);
-        g.fillStyle(0xffffff, a).fillCircle(x, y + Math.sin(t * 4 + x) * 1.5, 2.2);
-      }
-    } else if (this.loc === 'lake' && LAKE.length) {
-      for (let i = 0; i < 7; i++) { // круги на воде
-        const { p, seed } = slot(i, 4.5);
-        const [x, y] = LAKE[Math.floor(rnd(seed) * LAKE.length)];
-        const r = 3 + p * 16;
-        g.lineStyle(1.2, 0xe8f8ff, (1 - p) * 0.35).strokeEllipse(x, y, r * 2, r * 0.9);
-      }
-      for (let i = 0; i < 5; i++) { // пузырьки: всплывают и лопаются
-        const { p, seed } = slot(100 + i, 3.2);
+      for (let i = 0; i < 4; i++) { // пузырьки: всплывают и лопаются
+        const { p, seed } = slot(100 + i, 3.6);
         if (p > 0.5) continue;
-        const [x, y] = LAKE[Math.floor(rnd(seed) * LAKE.length)];
+        const [x, y] = at(seed);
         for (let b = 0; b < 3; b++) {
           const q = p * 2 - b * 0.15;
           if (q < 0 || q > 1) continue;
@@ -772,12 +769,59 @@ export class GameScene extends Phaser.Scene {
       for (let i = 0; i < 3; i++) { // тень рыбки проплывает и уходит в глубину
         const { p, seed } = slot(200 + i, 9);
         if (p > 0.6) continue;
-        const q = p / 0.6, [x0, y0] = LAKE[Math.floor(rnd(seed) * LAKE.length)];
+        const q = p / 0.6, [x0, y0] = at(seed);
         const ang = rnd(seed + 3) * Math.PI * 2, ux = Math.cos(ang), uy = Math.sin(ang) * 0.5;
         const x = x0 + ux * 50 * (q - 0.5), y = y0 + uy * 50 * (q - 0.5), a = Math.sin(q * Math.PI) * 0.32;
         const wig = Math.sin(t * 9 + i) * 1.5;
         g.fillStyle(0x0b2c3c, a).fillEllipse(x, y, 5 + 6 * Math.abs(ux), 4 + 2 * Math.abs(uy) * 2).fillEllipse(x - ux * 7 - uy * wig, y - uy * 7 + ux * wig * 0.5, 5, 3);
       }
+      for (let i = 0; i < 2; i++) { // рыбка выпрыгивает: всплеск, дуга над водой, плюх и круги
+        const { p, seed } = slot(300 + i, 6.5);
+        const [x0, y0] = at(seed), dir = rnd(seed + 1) < 0.5 ? -1 : 1, D = 26 + rnd(seed + 2) * 18, H = 16 + rnd(seed + 4) * 12;
+        const J = 0.16; // доля цикла в прыжке
+        if (p < J) {
+          const q = p / J, x = x0 + dir * D * q, y = y0 - H * 4 * q * (1 - q);
+          const ang = Math.atan2(-H * 4 * (1 - 2 * q), dir * D); // нос по касательной к дуге
+          const c = Math.cos(ang), sn = Math.sin(ang), bend = Math.sin(t * 30) * 0.25;
+          const pt = (u: number, v: number) => ({ x: x + u * c - v * dir * sn, y: y + u * sn + v * dir * c }); // влево - отражена, спинкой вверх
+          const body = [pt(7, 0), pt(4, -2.6), pt(-2, -2.4), pt(-6, -0.8), pt(-6, 0.8), pt(-2, 2.4), pt(4, 2.6)];
+          g.fillStyle(0xb9c6cc, 1).fillPoints(body, true);
+          g.fillStyle(0x5d7280, 1).fillPoints([pt(4, -2.6), pt(-2, -2.4), pt(-6, -0.8), pt(-1, -0.6), pt(5, -1)], true); // тёмная спинка
+          g.fillStyle(0x8fa2ad, 1).fillPoints([pt(-5.5, 0), pt(-10, -3.5 + bend * 6), pt(-10, 3.5 + bend * 6)], true); // хвост
+          g.fillStyle(0x10181c, 1).fillCircle(pt(4.6, -0.6).x, pt(4.6, -0.6).y, 0.7);
+          if (q < 0.35) drops(x0, y0, q / 0.35, seed + 11, 4, 9, 14);
+          if (q < 0.5) ring(x0, y0, q * 2, 2, 7, 0.6);
+        } else if (p < J + 0.22) {
+          const q = (p - J) / 0.22, x = x0 + dir * D;
+          drops(x, y0, Math.min(1, q * 2.2), seed + 21, 7, 12, 20);
+          ring(x, y0, q, 3, 14, 0.7);
+          ring(x, y0, Math.max(0, q - 0.25) / 0.75, 2, 22, 0.45);
+        }
+      }
+      for (let i = 0; i < 3; i++) { // плеск: рыба бьёт хвостом у поверхности
+        const { p, seed } = slot(400 + i, 4.2);
+        if (p > 0.22) continue;
+        const q = p / 0.22, [x, y] = at(seed);
+        drops(x, y, q, seed + 5, 5, 7, 16);
+        ring(x, y, q, 2, 10, 0.6);
+      }
+    }
+  }
+
+  /** Ручей и флаги отстроенной деревни: листы кадров поверх фона, свои у каждого варианта фона. Флаг под куском
+   *  переднего плана (ворота) рисуется сразу над этим куском, чтобы его не закрыло неподвижной картинкой. */
+  private updateBackdropAnims() {
+    const key = this.backdrop?.texture.key ?? '';
+    if (key !== this.bgAnimKey) { for (const s of this.bgAnims) s.destroy(); this.bgAnims = []; this.bgAnimKey = key; }
+    const list = BACKDROP_ANIMS[key];
+    if (!list || this.bgAnims.length === list.length || !this.backdrop) return;
+    if (!list.every(a => this.lazySheet(a.key, `assets/village/${a.key}.png`, a.w, a.h))) return;
+    const k = this.backdrop.displayWidth / this.backdrop.width;
+    for (const a of list) {
+      if (!this.anims.exists(a.key)) this.anims.create({ key: a.key, frames: this.anims.generateFrameNumbers(a.key, { start: 0, end: a.frames - 1 }), frameRate: a.fps, repeat: -1 });
+      const occ = (OCCLUDERS[key] ?? []).find(([, , w, h, x, y]) => x < a.x + a.w && x + w > a.x && y < a.y + a.h && y + h > a.y);
+      const spr = this.add.sprite(a.x * k, a.y * k, a.key).setOrigin(0, 0).setScale(k).setDepth(occ ? occ[6] + 0.5 : -9995).play(a.key);
+      this.bgAnims.push(spr); this.layer.push(spr);
     }
   }
 
