@@ -13,6 +13,7 @@ import { drawFisherman, drawGroundTile, drawObject, drawSleeper, OBJ_SIZE, type 
 import { OCCLUDERS } from './occluders.gen.ts';
 import { ATTACK_MS, HERO_K, HERO_SCALE, IDLE_FPS, RUN_FPS, heroAnim, heroKey, heroSit, heroTier, heroUrl, sheetOf } from './heroSprites.ts';
 import { HOUSE } from './house.gen.ts';
+import { LAKE, STREAM } from './water.gen.ts';
 import { GfxPainter } from './painter.ts';
 import { S } from './state.ts';
 import { musicVolume, onVolumeChange, sfx } from './sound.ts';
@@ -97,6 +98,8 @@ export class GameScene extends Phaser.Scene {
   private objSprites = new Map<string, Phaser.GameObjects.Image>();
   private building?: Phaser.GameObjects.Image;
   private backdrop?: Phaser.GameObjects.Image;
+  /** Живая вода поверх фона: ручей в отстроенной деревне, круги и рыбки на озере. */
+  private water?: Phaser.GameObjects.Graphics;
   private occ: Phaser.GameObjects.Image[] = []; // деревья, заборы, крыши поверх героев (tools/occluders.py)
   private occKey = '';
   private flame?: Phaser.GameObjects.Graphics;
@@ -152,7 +155,7 @@ export class GameScene extends Phaser.Scene {
     for (const k of [...TRASH_IMG, ...MATERIAL_IMG]) this.load.image(k, `assets/props/${k}.png`);
     for (const g of ['m', 'f']) this.load.image(`sleep_${g}`, `assets/house/sleep_${g}.png`);
     this.load.spritesheet('fireplace', 'assets/house/fireplace.png', { frameWidth: HOUSE.fireplace.w, frameHeight: HOUSE.fireplace.h });
-    for (const k of MONSTER_SHEET_KEYS) { const s = MONSTER_ART[k as never] as MonArt; this.load.spritesheet(`mon_${k}`, `assets/monsters/${k}.png`, { frameWidth: s.w, frameHeight: s.h }); }
+    for (const s of MONSTER_SHEET_KEYS) this.load.spritesheet(`mon_${s.key}`, `assets/monsters/${s.key}.png`, { frameWidth: s.w, frameHeight: s.h });
     this.load.image('fogRound', 'assets/props/fogRound.png');
     this.load.image('fogLong', 'assets/props/fogLong.png');
     this.load.spritesheet('fireAnim', 'assets/props/fire_anim.png', { frameWidth: 130, frameHeight: 153 });
@@ -228,7 +231,7 @@ export class GameScene extends Phaser.Scene {
     for (const v of this.views.values()) this.destroyView(v);
     this.views.clear();
     this.showOccluders(LOCATIONS[loc].backdrop?.[0]);
-    this.building = undefined; this.backdrop = undefined; this.flame = undefined; this.campfire = undefined; this.fisherman = undefined;
+    this.building = undefined; this.backdrop = undefined; this.water = undefined; this.flame = undefined; this.campfire = undefined; this.fisherman = undefined;
     this.loc = loc;
     S.loc = loc;
     this.map = getMap(loc);
@@ -242,6 +245,7 @@ export class GameScene extends Phaser.Scene {
     if (backdrop) { // нарисованный фон: деревья, забор, дом уже на картинке
       this.backdrop = add(this.add.image(0, 0, backdrop[0]).setOrigin(0, 0).setDisplaySize(m.w * TILE, m.h * TILE).setDepth(-10000));
     } else add(this.add.image(0, 0, this.groundTexture(loc)).setOrigin(0, 0).setDepth(-10000));
+    if (loc === 'village' || loc === 'lake') this.water = add(this.add.graphics().setDepth(-9990));
     if (loc === 'house') { // огонь в камине поверх нарисованного (кадры из tools/house_assets.py), сам камин с фона
       const k = (m.w * TILE) / HOUSE.w, f = HOUSE.fireplace;
       add(this.add.sprite(f.x * k, f.y * k, 'fireplace').setOrigin(0, 0).setScale(k).setDepth(-9999)).play('fireplace');
@@ -685,6 +689,7 @@ export class GameScene extends Phaser.Scene {
     this.updateMe(dt);
     this.updateViews(t);
     this.updateFlame(t);
+    this.updateWater(t);
     if (this.loc === 'temple' && !S.world?.flags.temple_2) { // плиты нажимаются под ногами
       for (const o of this.map.objects) if (o.kind === 'plate') this.objSprites.get(o.id)?.setTexture(this.platePressed(o) ? 'plateOn' : 'plate');
     }
@@ -694,6 +699,57 @@ export class GameScene extends Phaser.Scene {
     }
     this.updateContext();
     this.drawDebug();
+  }
+
+  /** Живая вода. Всё считается от времени: частица i каждые period секунд берёт новую точку воды (tools/water_fx.py). */
+  private updateWater(t: number) {
+    const g = this.water;
+    if (!g) return;
+    g.clear();
+    const rnd = (n: number) => { const x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x); };
+    const slot = (i: number, period: number) => { const u = t / period + rnd(i + 0.5); const c = Math.floor(u); return { p: u - c, seed: i * 131 + c * 977 }; };
+    if (this.loc === 'village') {
+      const key = this.backdrop?.texture.key;
+      if (key !== 'village/village_restored' && key !== 'village/village_smith') return; // ручей есть только у отстроенной деревни
+      for (let i = 0; i < 90; i++) { // блики бегут по течению
+        const { p, seed } = slot(i, 1.4);
+        const [x, y, fx, fy, fall] = STREAM[Math.floor(rnd(seed) * STREAM.length)];
+        const run = fall ? 20 : 12, len = fall ? 7 : 4, a = Math.sin(p * Math.PI) * (fall ? 0.75 : 0.5);
+        const n = Math.hypot(fx, fy), ux = fx / n, uy = fy / n, px = x + ux * run * p, py = y + uy * run * p;
+        g.lineStyle(fall ? 1.6 : 1.3, fall ? 0xffffff : 0xdff6ff, a).lineBetween(px, py, px + ux * len, py + uy * len);
+      }
+      for (const [x, y, , , fall] of STREAM) { // пена под водопадом
+        if (!fall || y < 840 || rnd(x * 7 + y) > 0.35) continue;
+        const a = 0.25 + 0.25 * Math.sin(t * 6 + x * 0.7 + y);
+        g.fillStyle(0xffffff, a).fillCircle(x, y + Math.sin(t * 4 + x) * 1.5, 2.2);
+      }
+    } else if (this.loc === 'lake' && LAKE.length) {
+      for (let i = 0; i < 7; i++) { // круги на воде
+        const { p, seed } = slot(i, 4.5);
+        const [x, y] = LAKE[Math.floor(rnd(seed) * LAKE.length)];
+        const r = 3 + p * 16;
+        g.lineStyle(1.2, 0xe8f8ff, (1 - p) * 0.35).strokeEllipse(x, y, r * 2, r * 0.9);
+      }
+      for (let i = 0; i < 5; i++) { // пузырьки: всплывают и лопаются
+        const { p, seed } = slot(100 + i, 3.2);
+        if (p > 0.5) continue;
+        const [x, y] = LAKE[Math.floor(rnd(seed) * LAKE.length)];
+        for (let b = 0; b < 3; b++) {
+          const q = p * 2 - b * 0.15;
+          if (q < 0 || q > 1) continue;
+          g.lineStyle(1, 0xffffff, (1 - q) * 0.6).strokeCircle(x + (rnd(seed + b) - 0.5) * 10, y + (rnd(seed + b + 9) - 0.5) * 6, 1.2 + q * 1.5);
+        }
+      }
+      for (let i = 0; i < 3; i++) { // тень рыбки проплывает и уходит в глубину
+        const { p, seed } = slot(200 + i, 9);
+        if (p > 0.6) continue;
+        const q = p / 0.6, [x0, y0] = LAKE[Math.floor(rnd(seed) * LAKE.length)];
+        const ang = rnd(seed + 3) * Math.PI * 2, ux = Math.cos(ang), uy = Math.sin(ang) * 0.5;
+        const x = x0 + ux * 50 * (q - 0.5), y = y0 + uy * 50 * (q - 0.5), a = Math.sin(q * Math.PI) * 0.32;
+        const wig = Math.sin(t * 9 + i) * 1.5;
+        g.fillStyle(0x0b2c3c, a).fillEllipse(x, y, 5 + 6 * Math.abs(ux), 4 + 2 * Math.abs(uy) * 2).fillEllipse(x - ux * 7 - uy * wig, y - uy * 7 + ux * wig * 0.5, 5, 3);
+      }
+    }
   }
 
   /** Режим разработчика: коллизии, зоны появления, точки взаимодействия, координаты. */
@@ -1010,16 +1066,17 @@ export class GameScene extends Phaser.Scene {
     const enraged = v.enragedAt && !m.dead;
     v.spr.setFrame(this.monFrame(s, v, m, t, now)).setPosition(v.x, v.y - hop).setDepth(v.y).setAlpha(g.alpha).setVisible(g.visible)
       .setRotation(m.dead ? -Math.PI / 2 : 0).setTint(m.dead ? 0x888888 : enraged ? 0xff7070 : s.tint ?? 0xffffff);
-    v.extra.fillStyle(0x000000, 0.25).fillEllipse(v.x, v.y, (s.w * s.scale) * 0.7, 8).setDepth(-8000); // тень
-    if (MONSTERS[m.kind].boss && !m.dead) v.extra.lineStyle(2, 0xffc040, 0.6).strokeEllipse(v.x, v.y, s.w * s.scale * 0.8, 14);
+    const bw = (s.bw ?? s.w * 0.7) * s.scale, bh = (s.bh ?? s.h - s.foot) * s.scale; // тело без вспышек удара
+    v.extra.fillStyle(0x000000, 0.25).fillEllipse(v.x, v.y, bw, 8).setDepth(-8000); // тень
+    if (MONSTERS[m.kind].boss && !m.dead) v.extra.lineStyle(2, 0xffc040, 0.6).strokeEllipse(v.x, v.y, bw * 1.15, 14);
     if (!m.dead && (m.hp < m.maxHp || this.target === m.id) && !MONSTERS[m.kind].boss) {
-      const w = 26, y = v.y - (s.h - s.foot) * s.scale - 6;
+      const w = 26, y = v.y - bh - 6;
       v.extra.fillStyle(0x000000, 0.6).fillRect(v.x - w / 2 - 1, y - 1, w + 2, 5);
       v.extra.fillStyle(0xd83a3a).fillRect(v.x - w / 2, y, (w * m.hp) / m.maxHp, 3);
       v.extra.setDepth(1e6 - 1);
     }
     if (m.shielded && !m.dead) { // паутинный щит: белый кокон, сжигается огнём
-      const r = s.w * s.scale * 0.5;
+      const r = bw * 0.7;
       v.extra.lineStyle(2, 0xf0f0ff, 0.8).strokeEllipse(v.x, v.y - r * 0.6, r * 2.2, r * 1.8);
       v.extra.lineStyle(1, 0xf0f0ff, 0.5).strokeEllipse(v.x, v.y - r * 0.6, r * 1.6, r * 1.3);
       v.extra.setDepth(1e6 - 1);
