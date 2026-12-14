@@ -363,8 +363,8 @@ export class GameScene extends Phaser.Scene {
         continue;
       }
       if (backdrop && (o.kind === 'bed' || o.kind === 'sharedChest' || o.kind === 'smith' || o.kind === 'cage' || o.kind === 'supplies')) continue; // уже на картинке
-      // на новых фонах туннель или ворота нарисованы, переход - туман; на первом этаже пещеры лестница своя, как была
-      if (backdrop && o.kind === 'stairs' && loc !== 'cave') { this.exitFogs.push(this.fog([[o.tx, o.ty]])); continue; }
+      // на фонах туннель или ворота нарисованы, переход - туман по центру прохода
+      if (backdrop && o.kind === 'stairs') { this.exitFogs.push(this.fog([[o.tx, o.ty]])); continue; }
       const artFn = OBJ_ART[o.kind];
       if (!artFn) continue;
       const by = o.kind === 'bed' ? o.y + TILE * 1.5 : o.y + TILE / 2;
