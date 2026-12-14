@@ -1,6 +1,6 @@
 // Игровая сцена: карта, персонажи, монстры, управление, эффекты.
 import Phaser from 'phaser';
-import { ABILITIES, CLASSES, CROPS, ITEMS, MONSTERS, TILE, TROPHIES } from '../../../shared/config.ts';
+import { ABILITIES, CLASSES, CROPS, ITEMS, MONSTERS, TILE, TROPHIES, type ClassId, type Gender } from '../../../shared/config.ts';
 import { LOCATIONS, type LocId } from '../../../shared/content.ts';
 import { chainOf } from '../../../shared/regions.ts';
 import { RUNES } from '../../../shared/temple.ts';
@@ -11,7 +11,7 @@ import {
 import type { Fx, MonsterPub, PlayerPub } from '../../../shared/types.ts';
 import { drawFisherman, drawGroundTile, drawObject, drawSleeper, OBJ_SIZE, type ObjArt } from './art.ts';
 import { OCCLUDERS } from './occluders.gen.ts';
-import { F, HERO_K, HERO_SCALE, heroFrame, heroKey, heroTier, heroUrl, sheetOf, walkCols } from './heroSprites.ts';
+import { ATTACK_MS, HERO_K, HERO_SCALE, IDLE_FPS, RUN_FPS, heroAnim, heroKey, heroSit, heroTier, heroUrl, sheetOf } from './heroSprites.ts';
 import { HOUSE } from './house.gen.ts';
 import { GfxPainter } from './painter.ts';
 import { S } from './state.ts';
@@ -32,7 +32,6 @@ interface View {
   spr?: Phaser.GameObjects.Sprite; // спрайт героя
   bed?: Phaser.GameObjects.Image; // кровать со спящим героем (дом)
   revive?: { at: number; ms: number }; // напарник поднимает этого героя (полоска прогресса)
-  atkKind?: 'sword' | 'bash' | 'cast';
   label?: Phaser.GameObjects.Text;
   x: number; y: number; tx: number; ty: number;
   dir: number; moving: boolean;
@@ -133,11 +132,23 @@ export class GameScene extends Phaser.Scene {
 
   constructor() { super('game'); }
 
-  preload() {
-    for (const cls of ['knight', 'mage'] as const) for (const g of ['m', 'f'] as const) {
+  private heroLoading = new Set<string>();
+  /** Атлас героя в нужном комплекте: грузится, когда понадобился (16 атласов сразу - это 18 МБ).
+   *  Пока грузится, берём уже загруженный комплект этого героя; нет ни одного - null. */
+  private heroTexture(cls: ClassId, g: Gender, tier: number): { key: string; tier: number } | null {
+    const key = heroKey(cls, g, tier);
+    if (this.textures.exists(key)) return { key, tier };
+    if (!this.heroLoading.has(key)) {
+      this.heroLoading.add(key);
       const s = sheetOf(cls, g);
-      this.load.spritesheet(heroKey(cls, g), heroUrl(cls, g), { frameWidth: s.w, frameHeight: s.h });
+      this.load.spritesheet(key, heroUrl(cls, g, tier), { frameWidth: s.w, frameHeight: s.h });
+      this.load.start();
     }
+    for (let t = 0; t < 4; t++) if (this.textures.exists(heroKey(cls, g, t))) return { key: heroKey(cls, g, t), tier: t };
+    return null;
+  }
+
+  preload() {
     for (const k of [...TRASH_IMG, ...MATERIAL_IMG]) this.load.image(k, `assets/props/${k}.png`);
     for (const g of ['m', 'f']) this.load.image(`sleep_${g}`, `assets/house/sleep_${g}.png`);
     this.load.spritesheet('fireplace', 'assets/house/fireplace.png', { frameWidth: HOUSE.fireplace.w, frameHeight: HOUSE.fireplace.h });
@@ -888,11 +899,14 @@ export class GameScene extends Phaser.Scene {
     g.clear(); v.extra.clear();
     g.setRotation(0).setAlpha(1).setScale(1, 1).setPosition(v.x, v.y);
     const sh = sheetOf(pl.cls, pl.gender);
-    if (!v.spr) v.spr = this.add.sprite(v.x, v.y, heroKey(pl.cls, pl.gender)).setScale(HERO_SCALE);
+    const tex = this.heroTexture(pl.cls, pl.gender, heroTier(pl.cls, pl.equip));
+    if (!tex) { v.spr?.setVisible(false); v.label?.setPosition(v.x, v.y - 46 * HERO_K).setDepth(1e6).setText(pl.name); return; }
+    if (!v.spr) v.spr = this.add.sprite(v.x, v.y, tex.key).setScale(HERO_SCALE);
     const spr = v.spr;
-    const tier = heroTier(pl.cls, pl.equip);
-    const frame = (dir: number, col: number) => heroFrame(pl.cls, pl.gender, tier, dir, col);
-    if (spr.texture.key !== heroKey(pl.cls, pl.gender)) spr.setTexture(heroKey(pl.cls, pl.gender));
+    const tier = tex.tier;
+    const anim = (dir: number) => heroAnim(pl.cls, pl.gender, tier, dir);
+    const idle = (dir: number) => { const [a, n] = anim(dir).idle; return a + (n > 1 ? Math.floor(t * IDLE_FPS) % n : 0); };
+    if (spr.texture.key !== tex.key) spr.setTexture(tex.key);
     spr.setOrigin(0.5, (sh.h - sh.foot) / sh.h).setRotation(0).setAlpha(1).setVisible(true).setCrop();
     spr.setPosition(v.x, v.y).setDepth(v.y);
 
@@ -909,52 +923,43 @@ export class GameScene extends Phaser.Scene {
     if (pl.pose === 'sleep') { // не дома: одеяло кодом, сверху голова героя
       drawSleeper(v.p, t, false);
       g.setPosition(v.x, v.y + 10).setScale(HERO_K).setDepth(v.y + 40);
-      spr.setFrame(frame(0, F.idle)).setCrop(0, 0, sh.w, sh.h - sh.foot - 62);
+      spr.setFrame(anim(0).idle[0]).setCrop(0, 0, sh.w, sh.h - sh.foot - 62);
       spr.setPosition(v.x, v.y + 10 - 42 * HERO_K + 80 * HERO_SCALE).setDepth(v.y + 41); // голова там, где была подушка
       v.label?.setPosition(v.x, v.y - 30 * HERO_K).setDepth(1e6).setText(`${pl.name} 💤`).setAlpha(0.8);
       return;
     }
 
     v.extra.fillStyle(0x000000, 0.28).fillEllipse(v.x, v.y, 26 * HERO_K, 9 * HERO_K).setDepth(-8000); // тень
-    const atk = (now - v.attackAt) / 360;
+    const atk = (now - v.attackAt) / ATTACK_MS;
     if (pl.pose === 'fish') {
       const fd = v.dir === 1 ? 1 : 2; // удочка в сторону взгляда
-      spr.setFrame(frame(fd, F.idle));
+      spr.setFrame(anim(fd).idle[0]);
       g.lineStyle(1.5, 0x8a5a2b).lineBetween(8, -20, 30, -44);
       g.lineStyle(0.7, 0xeeeeee, 0.8).lineBetween(30, -44, 40, -10);
       g.setScale((fd === 1 ? -1 : 1) * HERO_K, HERO_K).setDepth(v.y + 1);
-    } else if (pl.pose === 'sit') { // стойка без ног и чуть ниже: сидит
-      spr.setFrame(frame(0, F.idle)).setCrop(0, 0, sh.w, sh.h - sh.foot - 22);
-      spr.setY(v.y + 22 * HERO_SCALE - 4 * HERO_K);
-    } else if (atk >= 0 && atk <= 1) { // удар мечом, удар щитом, магия: жест и вспышка
-      const [a, b] = v.atkKind === 'bash' ? [F.extra, F.extra] : v.atkKind === 'cast' ? [F.extra, F.attack] : [F.attack, F.attack];
-      spr.setFrame(frame(v.dir, atk < 0.45 ? a : b));
+    } else if (pl.pose === 'sit') {
+      // у костра в деревне: поза на лавке с той стороны от огня, где сидит герой; иначе стойка без ног чуть ниже
+      const fire = this.map.objects.find(o => o.kind === 'campfire');
+      const dx = fire ? v.x - fire.x : 0, dy = fire ? v.y - fire.y : 0;
+      const side = dy > Math.abs(dx) * 0.6 ? 'bottom' : dx < 0 ? 'left' : 'right';
+      const sf = fire ? heroSit(pl.cls, pl.gender, tier, side) : undefined;
+      if (sf !== undefined) spr.setFrame(sf);
+      else {
+        spr.setFrame(anim(0).idle[0]).setCrop(0, 0, sh.w, sh.h - sh.foot - 22);
+        spr.setY(v.y + 22 * HERO_SCALE - 4 * HERO_K);
+      }
+    } else if (atk >= 0 && atk <= 1 && anim(v.dir).attack[1] > 0) { // удар мечом или заклинание: кадры удара PixelLab
+      const [a, n] = anim(v.dir).attack;
+      spr.setFrame(a + Math.min(n - 1, Math.floor(atk * n)));
     } else if (v.moving && pl.pose !== 'downed') {
-      const wc = walkCols(pl.cls, pl.gender, tier);
-      spr.setFrame(frame(v.dir, wc[Math.floor(t * (wc.length > 4 ? wc.length * 2 : 9)) % wc.length])); // кадры PixelLab: цикл за полсекунды
-    } else spr.setFrame(frame(pl.pose === 'downed' ? 0 : v.dir, F.idle));
+      const [a, n] = anim(v.dir).run;
+      spr.setFrame(a + Math.floor(t * RUN_FPS) % n);
+    } else spr.setFrame(idle(pl.pose === 'downed' ? 0 : v.dir));
     if (pl.pose === 'downed') { spr.setRotation(-Math.PI / 2).setAlpha(0.75).setPosition(v.x - 14 * HERO_K, v.y - 4 * HERO_K); }
     if (now - v.flashAt < 160) spr.setAlpha(0.45);
     if (pl.status === 'reconnecting') spr.setAlpha(0.5);
     const label = pl.status === 'reconnecting' ? `${pl.name} (нет связи)` : pl.pose === 'downed' ? `${pl.name} - без сознания` : pl.name;
     v.label?.setPosition(v.x, v.y - 46 * HERO_K).setDepth(1e6).setText(label).setAlpha(1).setColor(pl.slot === S.slot ? '#fff6c0' : '#ffffff');
-    // ступень снаряжения: улучшенное поблёскивает, адское в белом магическом пламени (временно, до спрайтов)
-    const gearTier = Math.max(-1, ...Object.values(pl.equip).map(n => n ?? -1));
-    if (gearTier >= 1 && pl.pose !== 'downed') {
-      const hx = v.x + (v.dir === 1 ? -12 : 12) * HERO_K, hy = v.y - 22 * HERO_K;
-      if (gearTier === 1) {
-        const a = 0.5 + Math.sin(t * 4 + v.x) * 0.5;
-        g.fillStyle(0xffffff, a).fillCircle(hx - v.x, hy - v.y - 6, 1.6);
-        g.fillStyle(0xfff0a0, 1 - a).fillCircle(hx - v.x + 4, hy - v.y + 4, 1.2);
-      } else {
-        for (let i = 0; i < 5; i++) {
-          const ph = (t * 1.8 + i / 5) % 1;
-          g.fillStyle(0xffffff, 0.8 * (1 - ph)).fillCircle(hx - v.x + Math.sin(t * 6 + i) * 3, hy - v.y - ph * 18, 2.4 * (1 - ph) + 0.6);
-        }
-        g.fillStyle(0xdff4ff, 0.18).fillCircle(0, -20 * HERO_K, 16 * HERO_K);
-      }
-      g.setDepth(v.y + 1);
-    }
     // полоска подъёма напарником
     if (pl.pose === 'downed' && v.revive) {
       const k = Math.min(1, 1 - (v.revive.at - performance.now()) / v.revive.ms);
@@ -1054,7 +1059,7 @@ export class GameScene extends Phaser.Scene {
       case 'hit': {
         const tp = this.posOf(f.target);
         const fromView = f.from ? this.views.get(f.from) : undefined;
-        if (fromView) { fromView.attackAt = performance.now(); fromView.atkKind = f.kind === 'bash' ? 'bash' : f.kind === 'fireball' ? 'cast' : 'sword'; }
+        if (fromView) fromView.attackAt = performance.now();
         const tv = this.views.get(f.target);
         if (tv) tv.flashAt = performance.now();
         if (!tp) return;
@@ -1081,7 +1086,7 @@ export class GameScene extends Phaser.Scene {
         if (!tp) return;
         const ring = this.add.circle(tp.x, tp.y - 16, 8, 0x60ff90, 0.5).setDepth(1e5);
         this.tweens.add({ targets: ring, scale: 3.5, alpha: 0, duration: 600, onComplete: () => ring.destroy() });
-        const fv = this.views.get(f.from); if (fv) { fv.attackAt = performance.now(); fv.atkKind = 'cast'; }
+        const fv = this.views.get(f.from); if (fv) fv.attackAt = performance.now();
         this.floatText(tp.x, tp.y - 40, `+${f.amount}`, '#70ff90');
         sfx('heal');
         return;

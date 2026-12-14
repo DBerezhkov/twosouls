@@ -1,75 +1,74 @@
-// Спрайты героев из атласов client/public/assets/heroes (собирает tools/hero_sheets.py).
+// Спрайты героев из атласов client/public/assets/heroes/<герой>_<комплект>.png (собирает tools/hero_sheets.py).
 import type { ClassId, Gender, SlotId } from '../../../shared/config.ts';
-import { HERO_SHEETS } from './heroes.gen.ts';
+import { HERO_SHEETS, type HeroAnim } from './heroes.gen.ts';
 
 /** Размер героя в мире: кадр рисуется в этом масштабе (герой примерно 45 px ростом). */
 export const HERO_SCALE = 0.92;
 /** Во сколько раз герой больше исходного размера 0.46: под него масштабируем позы, нарисованные кодом. */
 export const HERO_K = HERO_SCALE / 0.46;
+/** Кадров в секунду: бег (как в присланных Диме GIF, 90 мс), дыхание в стойке. */
+export const RUN_FPS = 11, IDLE_FPS = 3;
+/** Сколько длится анимация удара, мс. */
+export const ATTACK_MS = 500;
 
-/** Кадры в строке атласа: стойка, 4 шага, удар (меч у воина, магия у волшебника), щит у воина / жест у волшебника. */
-export const F = { idle: 0, walk: [1, 2, 3, 4], attack: 5, extra: 6 } as const;
-/** Кадры шага: у комплекта с шагом из PixelLab n кадров после 7 обычных. */
-export function walkCols(cls: ClassId, gender: Gender, tier: number): readonly number[] {
-  const n = sheetOf(cls, gender).walk?.[tier];
-  return n ? Array.from({ length: n }, (_, i) => 7 + i) : F.walk;
-}
-
-export const heroKey = (cls: ClassId, gender: Gender) => `hero_${cls}_${gender}`;
-export const heroUrl = (cls: ClassId, gender: Gender) => `assets/heroes/${cls}_${gender}.png`;
+export const heroKey = (cls: ClassId, gender: Gender, tier: number) => `hero_${cls}_${gender}_${tier}`;
+export const heroUrl = (cls: ClassId, gender: Gender, tier: number) => `assets/heroes/${cls}_${gender}_${tier}.png`;
 export const sheetOf = (cls: ClassId, gender: Gender) => HERO_SHEETS[`${cls}_${gender}`];
 
-
-/** Комплект: 0 - рубаха (до сундука), 1 - снаряжение класса (надета броня у рыцаря, мантия у волшебника). */
+/** Комплект: 0 - рубаха (до сундука), 1 - снаряжение из сундука, 2 - улучшенное у кузнеца, 3 - адское.
+ *  Смотрим на броню у рыцаря и мантию у волшебника: их ступень и есть вид героя. */
 export function heroTier(cls: ClassId, equip: Partial<Record<SlotId, number>>): number {
-  return equip[cls === 'knight' ? 'armor' : 'robe'] === undefined ? 0 : 1;
+  const t = equip[cls === 'knight' ? 'armor' : 'robe'];
+  return t === undefined ? 0 : 1 + Math.min(2, Math.max(0, t));
 }
 
-/** Направление игры (0 вниз, 1 влево, 2 вправо, 3 вверх) -> строка в комплекте атласа (вниз, вправо, вверх, влево). */
-const DIR_ROW = [0, 3, 1, 2];
-
-export function heroFrame(cls: ClassId, gender: Gender, tier: number, dir: number, col: number): number {
-  const s = sheetOf(cls, gender);
-  return (tier * 4 + DIR_ROW[dir]) * s.cols + Math.min(col, s.cols - 1);
-}
+/** Кадры комплекта для направления игры (0 вниз, 1 влево, 2 вправо, 3 вверх). */
+export const heroAnim = (cls: ClassId, gender: Gender, tier: number, dir: number): HeroAnim => sheetOf(cls, gender).tiers[tier].dirs[dir];
+/** Кадр героя на лавке у костра или undefined, если у комплекта такого нет (рубаха). */
+export const heroSit = (cls: ClassId, gender: Gender, tier: number, side: 'left' | 'right' | 'bottom') => sheetOf(cls, gender).tiers[tier].sit[side];
 
 // ---------- для HTML (меню, лобби, портреты) ----------
 
 const images = new Map<string, HTMLImageElement>();
 
-function image(cls: ClassId, gender: Gender, onReady: (img: HTMLImageElement) => void) {
-  const key = heroKey(cls, gender);
+function image(cls: ClassId, gender: Gender, tier: number, onReady: (img: HTMLImageElement) => void) {
+  const key = heroKey(cls, gender, tier);
   let img = images.get(key);
-  if (!img) { img = new Image(); img.src = heroUrl(cls, gender); images.set(key, img); }
+  if (!img) { img = new Image(); img.src = heroUrl(cls, gender, tier); images.set(key, img); }
   if (img.complete && img.naturalWidth) onReady(img);
   else img.addEventListener('load', () => onReady(img!), { once: true });
 }
 
+/** Левый верхний угол первого кадра стойки лицом к зрителю в атласе. */
+function frontXY(cls: ClassId, gender: Gender, tier: number) {
+  const s = sheetOf(cls, gender), i = s.tiers[tier].dirs[0].idle[0];
+  return { x: (i % s.cols) * s.w, y: Math.floor(i / s.cols) * s.h };
+}
+
 /** Герой лицом к зрителю на canvas. k - масштаб кадра. */
 export function heroFrontCanvas(cls: ClassId, gender: Gender, tier: number, k: number): HTMLCanvasElement {
-  const s = sheetOf(cls, gender);
-  const sw = s.w, sh = s.h;
+  const s = sheetOf(cls, gender), p = frontXY(cls, gender, tier);
   const c = document.createElement('canvas');
-  c.width = Math.round(sw * k); c.height = Math.round(sh * k);
-  image(cls, gender, img => {
+  c.width = Math.round(s.w * k); c.height = Math.round(s.h * k);
+  image(cls, gender, tier, img => {
     const ctx = c.getContext('2d')!;
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img, 0, tier * 4 * s.h, sw, sh, 0, 0, c.width, c.height);
+    ctx.drawImage(img, p.x, p.y, s.w, s.h, 0, 0, c.width, c.height);
   });
   return c;
 }
 
 /** Портрет: голова и плечи героя в квадрате size x size. */
 export function heroPortrait(cls: ClassId, gender: Gender, tier: number, size: number): HTMLCanvasElement {
-  const s = sheetOf(cls, gender);
+  const s = sheetOf(cls, gender), p = frontXY(cls, gender, tier);
   const c = document.createElement('canvas');
   c.width = size; c.height = size;
   const box = 58; // сторона квадрата в пикселях кадра
-  const top = s.h - s.foot - 100; // примерно макушка
-  image(cls, gender, img => {
+  const top = s.h - s.foot - 96; // примерно макушка (рост в стойке 90)
+  image(cls, gender, tier, img => {
     const ctx = c.getContext('2d')!;
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img, s.w / 2 - box / 2, tier * 4 * s.h + Math.max(0, top), box, box, 0, 0, size, size);
+    ctx.drawImage(img, p.x + s.w / 2 - box / 2, p.y + Math.max(0, top), box, box, 0, 0, size, size);
   });
   return c;
 }
