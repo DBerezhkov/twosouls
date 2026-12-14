@@ -3,11 +3,14 @@
 import type { MonsterKind } from '../../../shared/config.ts';
 import { MONSTER_SHEETS } from './monsters.gen.ts';
 import { MONSTER_ANIM_SHEETS } from './monsters_anim.gen.ts';
+import { MONSTER_PL_SHEETS } from './monsters_pl.gen.ts';
 
 export interface MonArt {
   sheet: string; w: number; h: number; foot: number; scale: number; tint?: number;
   /** Анимированный лист (tools/anim_monster.py): cols кадров на направление, номера кадров стойки, шага и удара. */
   cols?: number; anim?: { idle: number[]; walk: number[]; attack: number[] };
+  /** Ширина тела и рост над ногами в px листа: тень и полоска здоровья (у листов PixelLab кадр шире из-за вспышек удара). */
+  bw?: number; bh?: number;
 }
 
 /** Монстр из существующего листа: k - во сколько раз крупнее, tint - временная перекраска. */
@@ -19,7 +22,7 @@ const from = (sheet: string, k = 1, tint?: number): MonArt => {
 /** Монстр с анимацией: свой лист Димы, кадры по направлениям. */
 const anim = (sheet: string, k = 1): MonArt => ({ ...MONSTER_ANIM_SHEETS[sheet], sheet, scale: MONSTER_ANIM_SHEETS[sheet].scale * k });
 
-export const MONSTER_ART: Record<MonsterKind, MonArt> = {
+const OLD_ART: Record<MonsterKind, MonArt> = {
   rat: from('rat'), deer: from('deer'), slime: from('slime'), crab: from('crab'), goblin: from('goblin'),
   bigCrab: anim('bigCrab'),
   caveRat: anim('caveRat'),
@@ -56,8 +59,19 @@ export const MONSTER_ART: Record<MonsterKind, MonArt> = {
   ashLord: from('goblin', 2.7, 0xb04870),
 };
 
-/** Листы монстров для загрузки (ключ текстуры mon_<лист>). */
-export const MONSTER_SHEET_KEYS = [...Object.keys(MONSTER_SHEETS), ...Object.keys(MONSTER_ANIM_SHEETS)];
+/** Монстр из кадров PixelLab (tools/pl_monsters.py): стойка, 4 шага и 4 удара на каждую сторону. */
+const pl = (kind: string, k = 1): MonArt => ({ ...MONSTER_PL_SHEETS[kind], sheet: `pl_${kind}`, scale: MONSTER_PL_SHEETS[kind].scale * k });
+/** Кто пока остаётся увеличенной или уменьшенной копией другого монстра. */
+const PL_ALIAS: Partial<Record<MonsterKind, [string, number]>> = { bigCaveRat: ['caveRat', 2.3], campGuard: ['goblinGuard', 1.12], spiderling: ['spider', 0.6] };
+
+/** Что рисовать для каждого монстра: лист PixelLab, если он уже есть, иначе прежний лист. */
+export const MONSTER_ART = Object.fromEntries((Object.keys(OLD_ART) as MonsterKind[]).map(k => {
+  const a = PL_ALIAS[k];
+  return [k, a && MONSTER_PL_SHEETS[a[0]] ? pl(a[0], a[1]) : MONSTER_PL_SHEETS[k] ? pl(k) : OLD_ART[k]];
+})) as Record<MonsterKind, MonArt>;
+
+/** Листы монстров для загрузки (ключ текстуры mon_<лист>): только те, что кто-то рисует. */
+export const MONSTER_SHEET_KEYS = [...new Map(Object.values(MONSTER_ART).map(a => [a.sheet, { key: a.sheet, w: a.w, h: a.h }])).values()];
 
 /** Фоновая музыка: ключ из LocationDef.music -> файл в client/public/assets. Пока есть только деревня. */
 export const MUSIC: Record<string, string> = {
