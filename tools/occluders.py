@@ -32,6 +32,10 @@ def painted(path, base):                 # кусок по синей залив
     return ('m', path, base)
 
 
+def sam(path):                          # деревья, найденные Segment Anything (tools/sam_trees.py): номер дерева в пикселе
+    return ('s', path, 0)
+
+
 def rect(x0, y0, x1, y1, base=None):     # столб, балка, ворота
     return p([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], base or y1)
 
@@ -79,6 +83,7 @@ SHAPES = {
         t(1670, 382, 46, 510), t(1760, 322, 50, 490),
         t(1330, 690, 46, 840), t(1275, 746, 38, 850),
     ],
+    'forest/dark_forest': [sam('assets/source/trees/dark_forest.png')],
 }
 
 
@@ -155,9 +160,14 @@ def build(key, shapes, preview):
     rgba = cv2.cvtColor(img, cv2.COLOR_BGR2BGRA)
     crops, meta = [], []
     masks = []
-    for s in shapes:
-        tree = s[0] == 'e' or (s[0] == 'p' and len(s[1]) == 3)  # крона или ель
-        m = tree_mask(img, s) if tree else mask_of(s, (H, W))
+    expanded = []
+    for s in shapes:  # карта деревьев Segment Anything - каждое дерево отдельным куском, край уже точный
+        if s[0] != 's': expanded.append((s, None)); continue
+        lab = cv2.imread(str(ROOT / s[1]), cv2.IMREAD_GRAYSCALE)
+        expanded += [(s, cv2.GaussianBlur(np.where(lab == i, 255, 0).astype(np.uint8), (3, 3), 0)) for i in range(1, int(lab.max()) + 1)]
+    for s, ready in expanded:
+        tree = s[0] in 'es' or (s[0] == 'p' and len(s[1]) == 3)  # крона, ель или дерево Segment Anything
+        m = ready if ready is not None else tree_mask(img, s) if tree else mask_of(s, (H, W))
         base = tree_tiles(key, m) if tree else int(s[2])
         ys, xs = np.nonzero(m)
         x0, y0, x1, y1 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
