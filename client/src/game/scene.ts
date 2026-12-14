@@ -4,7 +4,7 @@ import { ABILITIES, CLASSES, CROPS, ITEMS, MONSTERS, TILE, TROPHIES, type ClassI
 import { LOCATIONS, type LocId } from '../../../shared/content.ts';
 import { chainOf } from '../../../shared/regions.ts';
 import { RUNES } from '../../../shared/temple.ts';
-import { MONSTER_ART, MONSTER_SHEET_KEYS, MUSIC, type MonArt } from './assets.ts';
+import { MONSTER_ART, MUSIC, type MonArt } from './assets.ts';
 import {
   approachPoint, findPath, getMap, isExitPx, moveWithCollision, type MapObj, type ParsedMap,
 } from '../../../shared/maps.ts';
@@ -135,18 +135,23 @@ export class GameScene extends Phaser.Scene {
 
   constructor() { super('game'); }
 
-  private heroLoading = new Set<string>();
+  private lazyTried = new Set<string>();
+  /** Догрузка картинки, когда она понадобилась; true - уже в памяти. Второй раз не просим, даже если не загрузилась. */
+  private lazySheet(key: string, url: string, w: number, h: number): boolean {
+    if (this.textures.exists(key)) return true;
+    if (!this.lazyTried.has(key)) {
+      this.lazyTried.add(key);
+      this.load.spritesheet(key, url, { frameWidth: w, frameHeight: h });
+      this.load.start();
+    }
+    return false;
+  }
   /** Атлас героя в нужном комплекте: грузится, когда понадобился (16 атласов сразу - это 18 МБ).
    *  Пока грузится, берём уже загруженный комплект этого героя; нет ни одного - null. */
   private heroTexture(cls: ClassId, g: Gender, tier: number): { key: string; tier: number } | null {
     const key = heroKey(cls, g, tier);
-    if (this.textures.exists(key)) return { key, tier };
-    if (!this.heroLoading.has(key)) {
-      this.heroLoading.add(key);
-      const s = sheetOf(cls, g);
-      this.load.spritesheet(key, heroUrl(cls, g, tier), { frameWidth: s.w, frameHeight: s.h });
-      this.load.start();
-    }
+    const s = sheetOf(cls, g);
+    if (this.lazySheet(key, heroUrl(cls, g, tier), s.w, s.h)) return { key, tier };
     for (let t = 0; t < 4; t++) if (this.textures.exists(heroKey(cls, g, t))) return { key: heroKey(cls, g, t), tier: t };
     return null;
   }
@@ -155,23 +160,14 @@ export class GameScene extends Phaser.Scene {
     for (const k of [...TRASH_IMG, ...MATERIAL_IMG]) this.load.image(k, `assets/props/${k}.png`);
     for (const g of ['m', 'f']) this.load.image(`sleep_${g}`, `assets/house/sleep_${g}.png`);
     this.load.spritesheet('fireplace', 'assets/house/fireplace.png', { frameWidth: HOUSE.fireplace.w, frameHeight: HOUSE.fireplace.h });
-    for (const s of MONSTER_SHEET_KEYS) this.load.spritesheet(`mon_${s.key}`, `assets/monsters/${s.key}.png`, { frameWidth: s.w, frameHeight: s.h });
     this.load.image('fogRound', 'assets/props/fogRound.png');
     this.load.image('fogLong', 'assets/props/fogLong.png');
     this.load.spritesheet('fireAnim', 'assets/props/fire_anim.png', { frameWidth: 130, frameHeight: 153 });
-    for (const l of Object.values(LOCATIONS)) {
-      for (const k of l.backdrop ?? []) if (k && !this.textures.exists(k)) this.load.image(k, `assets/${k}.jpg`);
-    }
-    for (const k of Object.keys(OCCLUDERS)) this.load.image(`${k}_fg`, `assets/${k}_fg.png`);
-    for (const [k, f] of Object.entries(MUSIC)) this.load.audio(`music_${k}`, `assets/${f}`);
+    // фоны, передний план и музыка грузятся при входе в локацию (enter), листы монстров - при первом монстре
   }
 
   create() {
     this.makeTextures();
-    for (const [k, list] of Object.entries(OCCLUDERS)) {
-      const tex = this.textures.get(`${k}_fg`);
-      list.forEach(([ax, ay, w, h], i) => tex.add(`o${i}`, 0, ax, ay, w, h));
-    }
     this.anims.create({ key: 'fireAnim', frames: this.anims.generateFrameNumbers('fireAnim'), frameRate: 10, repeat: -1 });
     this.anims.create({ key: 'fireplace', frames: this.anims.generateFrameNumbers('fireplace'), frameRate: 8, repeat: -1 });
     this.camTarget = this.add.zone(0, 0, 1, 1);
@@ -222,8 +218,38 @@ export class GameScene extends Phaser.Scene {
 
   // ---------------- локация ----------------
 
+  /** Ставит в загрузку фоны, передний план и музыку локации, которых ещё нет; true - есть что ждать. */
+  private loadLocation(loc: LocId): boolean {
+    const L = LOCATIONS[loc];
+    const want: [string, string, 'image' | 'audio'][] = [];
+    for (const k of L.backdrop ?? []) if (k) want.push([k, `assets/${k}.jpg`, 'image']);
+    const fg = L.backdrop?.[0];
+    if (fg && OCCLUDERS[fg]) want.push([`${fg}_fg`, `assets/${fg}_fg.png`, 'image']);
+    if (L.music && MUSIC[L.music]) want.push([`music_${L.music}`, `assets/${MUSIC[L.music]}`, 'audio']);
+    let wait = false;
+    for (const [key, url, type] of want) {
+      if (type === 'image' ? this.textures.exists(key) : this.cache.audio.exists(key)) continue;
+      if (this.lazyTried.has(key)) continue; // уже просили и не вышло - входим без неё
+      this.lazyTried.add(key);
+      if (type === 'image') this.load.image(key, url); else this.load.audio(key, url);
+      wait = true;
+    }
+    if (wait) this.load.start();
+    return wait;
+  }
+
   enter(loc: LocId, x: number, y: number) {
     if (!this.ready) { this.pendingEnter = { loc, x, y }; return; }
+    if (this.loadLocation(loc)) { // файлы локации ещё грузятся: экран гасим, войдём по окончании загрузки
+      this.pendingEnter = { loc, x, y };
+      this.cameras.main.setAlpha(0);
+      this.load.once(Phaser.Loader.Events.COMPLETE, () => {
+        const e = this.pendingEnter; this.pendingEnter = null;
+        if (e) this.enter(e.loc, e.x, e.y);
+      });
+      return;
+    }
+    this.cameras.main.setAlpha(1);
     for (const o of this.layer) { this.tweens.killTweensOf(o); o.destroy(); }
     this.layer = []; this.exitFogs = [];
     this.objSprites.clear();
@@ -408,6 +434,9 @@ export class GameScene extends Phaser.Scene {
     if (key === this.occKey) return;
     for (const o of this.occ) o.destroy();
     this.occ = []; this.occKey = key ?? '';
+    const tex = key && OCCLUDERS[key] && this.textures.exists(`${key}_fg`) ? this.textures.get(`${key}_fg`) : null;
+    if (!tex) return;
+    if (!tex.has('o0')) OCCLUDERS[key!].forEach(([ax, ay, w, h], i) => tex.add(`o${i}`, 0, ax, ay, w, h));
     for (const [i, [, , , , x, y, base]] of (OCCLUDERS[key ?? ''] ?? []).entries())
       this.occ.push(this.add.image(x, y, `${key}_fg`, `o${i}`).setOrigin(0, 0).setDepth(base));
   }
@@ -1061,6 +1090,7 @@ export class GameScene extends Phaser.Scene {
     // спрайт из листа Димы (tools/monster_sheet.py): кадр по направлению, при ходьбе подпрыгивает, мёртвый лежит на боку
     // единый каталог (assets.ts): лист, оттенок и масштаб; новые монстры пока перекрашенные старые
     const s = MONSTER_ART[m.kind];
+    if (!this.lazySheet(`mon_${s.sheet}`, `assets/monsters/${s.sheet}.png`, s.w, s.h)) { g.setVisible(false); v.spr?.setVisible(false); return; }
     if (!v.spr) v.spr = this.add.sprite(v.x, v.y, `mon_${s.sheet}`).setScale(s.scale).setOrigin(0.5, (s.h - s.foot) / s.h);
     const hop = m.moving && !m.dead && !s.anim ? Math.abs(Math.sin((t + v.id.length) * 12)) * 2 : 0;
     const enraged = v.enragedAt && !m.dead;

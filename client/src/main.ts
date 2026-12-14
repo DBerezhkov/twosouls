@@ -194,7 +194,24 @@ socket.on('kicked', (msg: string) => {
   document.body.innerHTML = `<div class="kicked"><p>${esc(msg)}</p><button onclick="location.reload()">Вернуться сюда</button></div>`;
 });
 
+/** Сервер обновили, а вкладка открыта со старой сборкой: старый код просит удалённые картинки (зелёные квадраты).
+ *  При каждом подключении сверяем имя скрипта в свежем index.html со своим и перезагружаемся, если оно другое. */
+async function reloadIfStale(): Promise<boolean> {
+  const mine = document.querySelector<HTMLScriptElement>('script[type="module"][src^="/assets/"]')?.getAttribute('src'); // нет - режим разработки
+  try {
+    const html = await (await fetch(location.pathname, { cache: 'no-store' })).text();
+    const fresh = html.match(/<script[^>]*type="module"[^>]*src="([^"]+)"/)?.[1];
+    const last = Number(sessionStorage.getItem('staleReload') ?? 0);
+    if (!mine || !fresh || fresh === mine || Date.now() - last < 60000) return false;
+    sessionStorage.setItem('staleReload', String(Date.now()));
+    stopUnloadWarning();
+    location.reload();
+    return true;
+  } catch { return false; }
+}
+
 socket.on('connect', async () => {
+  if (await reloadIfStale()) return;
   if (firstConnect) { firstConnect = false; showMenu(); return; }
   // переподключение после обрыва: возвращаемся туда же
   await hello();

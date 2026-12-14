@@ -71,7 +71,6 @@ export const MONSTER_ART = Object.fromEntries((Object.keys(OLD_ART) as MonsterKi
 })) as Record<MonsterKind, MonArt>;
 
 /** Листы монстров для загрузки (ключ текстуры mon_<лист>): только те, что кто-то рисует. */
-export const MONSTER_SHEET_KEYS = [...new Map(Object.values(MONSTER_ART).map(a => [a.sheet, { key: a.sheet, w: a.w, h: a.h }])).values()];
 
 /** Фоновая музыка: ключ из LocationDef.music -> файл в client/public/assets. Пока есть только деревня. */
 export const MUSIC: Record<string, string> = {
